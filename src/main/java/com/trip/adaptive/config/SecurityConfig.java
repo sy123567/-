@@ -43,6 +43,7 @@ public class SecurityConfig {
                         "/swagger-ui/**",
                         "/v3/api-docs/**",
                         "/ws/**",
+                        "/api/perf/**",
                         "/",
                         "/index.html",
                         "/assets/**")

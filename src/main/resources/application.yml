@@ -99,6 +99,9 @@ app:
       enabled: true
       capacity: ${AI_RATE_CAPACITY:20}
       refill-per-second: ${AI_RATE_REFILL:5}
+  # 压测接口默认关闭。打开后 /api/perf/** 不鉴权，只用于本机对比直查数据库和缓存。
+  perf:
+    enabled: ${PERF_ENABLED:false}
 
 weather:
   cache-ttl-minutes: ${WEATHER_CACHE_TTL:60}   # alerts/forecast 缓存 30 分钟
