@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.trip.adaptive.cache.GuideExistenceFilter;
 import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.domain.GuideComment;
 import com.trip.adaptive.domain.GuideTemplateNode;
@@ -36,16 +37,19 @@ public class TravelGuideService {
   private final GuideCommentRepository comments;
   private final GuideEngagementService engagement;
   private final TripService trips;
+  private final GuideExistenceFilter existence;
 
   public TravelGuideService(
       TravelGuideRepository r,
       GuideCommentRepository c,
       GuideEngagementService engagement,
-      TripService trips) {
+      TripService trips,
+      GuideExistenceFilter existence) {
     repo = r;
     comments = c;
     this.engagement = engagement;
     this.trips = trips;
+    this.existence = existence;
   }
 
   public List<TravelGuide> list() {
@@ -53,6 +57,9 @@ public class TravelGuideService {
   }
 
   public TravelGuide get(Long id) {
+    if (existence != null && existence.definitelyAbsent(id)) {
+      throw new ResourceNotFoundException("攻略不存在");
+    }
     TravelGuide guide = repo.findById(id).orElseThrow(() -> new ResourceNotFoundException("攻略不存在"));
     engagement.decorate(guide);
     return guide;
@@ -82,7 +89,9 @@ public class TravelGuideService {
     payload.setAuthor(author);
     // 不预置虚假评分：评分、收藏、评论均由真实互动累积。
     if (payload.getRating() < 0) payload.setRating(0);
-    return repo.save(payload);
+    TravelGuide saved = repo.save(payload);
+    if (existence != null) existence.add(saved.getId());
+    return saved;
   }
 
   /** 由作者"已完成"的行程发布攻略：行程标题/天数/预算等元数据直接取自行程，作者只需补充备注说明与主题/标签。 服务端强校验行程归属与状态，避免用任意 tripId 或未完成行程发布。 */
@@ -115,7 +124,9 @@ public class TravelGuideService {
     // 新发布攻略无虚假评分，收藏/评论从 0 起步，由真实互动累积。
     guide.setRating(0);
     copyTemplate(trip, guide);
-    return repo.save(guide);
+    TravelGuide saved = repo.save(guide);
+    if (existence != null) existence.add(saved.getId());
+    return saved;
   }
 
   /** 把原行程的节点抄成攻略的路线模板，时间转成「第几天 + 时刻」，纳用时再按读者的出发日期展开。 */

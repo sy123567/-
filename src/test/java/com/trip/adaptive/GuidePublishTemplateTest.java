@@ -32,7 +32,7 @@ class GuidePublishTemplateTest {
   private final GuideEngagementService engagement = mock(GuideEngagementService.class);
   private final TripService trips = mock(TripService.class);
   private final TravelGuideService service =
-      new TravelGuideService(guides, comments, engagement, trips);
+      new TravelGuideService(guides, comments, engagement, trips, null);
 
   private ItineraryNode node(
       Trip trip,

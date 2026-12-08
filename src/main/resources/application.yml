@@ -29,6 +29,19 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 2000ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 10
+        default-requeue-rejected: false
+        missing-queues-fatal: false
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
@@ -38,6 +51,8 @@ management:
   health:
     redis:
       enabled: false
+    rabbit:
+      enabled: ${MQ_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -64,6 +79,26 @@ app:
   jwt:
     secret: ${JWT_SECRET:dev-only-change-this-jwt-secret-to-a-long-random-value}
     expiration: ${JWT_EXPIRATION:86400000}
+  # 消息队列默认关闭：没有 RabbitMQ 时事件接入仍走同步路径。docker-compose 会打开。
+  mq:
+    enabled: ${MQ_ENABLED:false}
+    retry-ttl-ms: ${MQ_RETRY_TTL_MS:2000}
+    max-attempts: ${MQ_MAX_ATTEMPTS:3}
+  cache:
+    jitter-ratio: 0.2
+    null-ttl-seconds: 60
+    rebuild-lock-seconds: 10
+    rebuild-wait-millis: 300
+    double-delete-delay-ms: 500
+    bloom-bits: 1048576
+    bloom-hashes: 7
+  lock:
+    watchdog-timeout-ms: 30000
+  ai:
+    rate-limit:
+      enabled: true
+      capacity: ${AI_RATE_CAPACITY:20}
+      refill-per-second: ${AI_RATE_REFILL:5}
 
 weather:
   cache-ttl-minutes: ${WEATHER_CACHE_TTL:60}   # alerts/forecast 缓存 30 分钟
