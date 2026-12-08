@@ -16,12 +16,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.Version;
 
 @Entity
 public class TravelGuide {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
+
+  @Version private Long version;
 
   @ManyToOne(optional = false)
   private User author;
@@ -57,6 +60,10 @@ public class TravelGuide {
 
   public Long getId() {
     return id;
+  }
+
+  public Long getVersion() {
+    return version;
   }
 
   public User getAuthor() {

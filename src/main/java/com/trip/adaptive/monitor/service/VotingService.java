@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,7 @@ public class VotingService {
   private final NotificationService notification;
   private final RouteRecalculationService routing;
   private final ImpactMatchingService impactMatching;
+  private final ObjectProvider<VotingService> self;
 
   public VotingService(
       AlternativePlanRepository p,
@@ -46,7 +48,8 @@ public class VotingService {
       ChangeLogRepository l,
       NotificationService n,
       RouteRecalculationService routing,
-      ImpactMatchingService impactMatching) {
+      ImpactMatchingService impactMatching,
+      ObjectProvider<VotingService> self) {
     plans = p;
     members = m;
     votes = v;
@@ -55,10 +58,15 @@ public class VotingService {
     notification = n;
     this.routing = routing;
     this.impactMatching = impactMatching;
+    this.self = self;
+  }
+
+  public AlternativePlan start(Long id) {
+    return OptimisticRetries.run(3, () -> self.getObject().startInTransaction(id));
   }
 
   @Transactional
-  public AlternativePlan start(Long id) {
+  public AlternativePlan startInTransaction(Long id) {
     AlternativePlan p = get(id);
     if (p.isArchived()) {
       throw new BusinessException("该方案已被新一轮方案取代，无法再发起投票");
@@ -75,8 +83,13 @@ public class VotingService {
     return p;
   }
 
-  @Transactional
   public PlanVote vote(Long pid, Long mid, Enums.VoteChoice choice, String comment) {
+    return OptimisticRetries.run(
+        3, () -> self.getObject().voteInTransaction(pid, mid, choice, comment));
+  }
+
+  @Transactional
+  public PlanVote voteInTransaction(Long pid, Long mid, Enums.VoteChoice choice, String comment) {
     AlternativePlan p = get(pid);
     GroupMember m = members.findById(mid).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
     PlanVote v = votes.findByPlanIdAndMemberId(pid, mid).orElseGet(PlanVote::new);
@@ -91,9 +104,14 @@ public class VotingService {
     return votes.findByPlanId(id);
   }
 
-  @Transactional
   public Trip tally(Long id) {
+    return OptimisticRetries.run(3, () -> self.getObject().tallyInTransaction(id));
+  }
+
+  @Transactional
+  public Trip tallyInTransaction(Long id) {
     AlternativePlan p = get(id);
+    if (p.getStatus() == Enums.PlanStatus.ACCEPTED) return p.getTrip();
     List<PlanVote> all = votes.findByPlanId(id);
     long approves = all.stream().filter(v -> v.getChoice() == Enums.VoteChoice.APPROVE).count();
     long rejects = all.stream().filter(v -> v.getChoice() == Enums.VoteChoice.REJECT).count();
@@ -166,8 +184,12 @@ public class VotingService {
     return p.getTrip();
   }
 
-  @Transactional
   public Trip revert(Long id) {
+    return OptimisticRetries.run(3, () -> self.getObject().revertInTransaction(id));
+  }
+
+  @Transactional
+  public Trip revertInTransaction(Long id) {
     AlternativePlan p = get(id);
     if (p.getStatus() != Enums.PlanStatus.ACCEPTED) {
       throw new BusinessException("只有已应用的方案才能回退");
