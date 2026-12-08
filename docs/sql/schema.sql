@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS external_events (
   start_time DATETIME(3) NOT NULL,
   end_time DATETIME(3) NOT NULL,
   source VARCHAR(80) NULL,
+  trip_id BIGINT UNSIGNED NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
   payload JSON NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -182,7 +183,8 @@ CREATE TABLE IF NOT EXISTS external_events (
   PRIMARY KEY (id),
   KEY idx_events_active_time (status, start_time, end_time),
   KEY idx_events_type_severity (event_type, severity, start_time),
-  KEY idx_events_geo_time (latitude, longitude, start_time, end_time)
+  KEY idx_events_geo_time (latitude, longitude, start_time, end_time),
+  KEY idx_events_idempotency (source, place_name, start_time, trip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS impact_assessments (
@@ -220,6 +222,7 @@ CREATE TABLE IF NOT EXISTS alternative_plans (
   archived TINYINT(1) NOT NULL DEFAULT 0, -- 归档后的往轮方案只用于回溯，不再出现在当前候选中
   round_no INT NOT NULL DEFAULT 1, -- 第几轮监测：同一次监测产出的方案共用一个轮次号，界面按轮次整批展示
   source_assessment_hash CHAR(64) NULL,
+  version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -276,6 +279,7 @@ CREATE TABLE IF NOT EXISTS plan_votes (
   choice VARCHAR(16) NOT NULL,
   comment VARCHAR(500) NULL,
   voted_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),

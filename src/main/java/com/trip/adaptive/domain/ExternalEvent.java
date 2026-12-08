@@ -2,14 +2,22 @@ package com.trip.adaptive.domain;
 
 import java.time.LocalDateTime;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
 
 @Entity
+@Table(
+    indexes =
+        @Index(
+            name = "idx_external_event_idempotency",
+            columnList = "source, place_name, start_time, trip_id"))
 public class ExternalEvent {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -18,15 +26,27 @@ public class ExternalEvent {
   @Enumerated(EnumType.STRING)
   private Enums.EventType eventType;
 
-  private String title, description, placeName;
+  private String title;
+  private String description;
+
+  @Column(name = "place_name")
+  private String placeName;
+
   private Double latitude, longitude, radiusKm;
 
   @Enumerated(EnumType.STRING)
   private Enums.Severity severity;
 
-  private LocalDateTime startTime, endTime, createdAt;
+  @Column(name = "start_time")
+  private LocalDateTime startTime;
+
+  private LocalDateTime endTime;
+  private LocalDateTime createdAt;
   private String source;
+
+  @Column(name = "trip_id")
   private Long tripId;
+
   private String tripTitle;
   private Double tempMin;
   private Double tempMax;
@@ -37,6 +57,10 @@ public class ExternalEvent {
 
   public Long getId() {
     return id;
+  }
+
+  public void setId(Long id) {
+    this.id = id;
   }
 
   public Enums.EventType getEventType() {
@@ -121,6 +145,10 @@ public class ExternalEvent {
 
   public LocalDateTime getCreatedAt() {
     return createdAt;
+  }
+
+  public void setCreatedAt(LocalDateTime v) {
+    createdAt = v;
   }
 
   public String getSource() {
