@@ -56,7 +56,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
 app:
   # 数据看板等管理端能力只对这里列出的邮箱开放，多个邮箱用逗号分隔
   admin-emails: ${ADMIN_EMAILS:admin@example.com}
@@ -84,6 +84,11 @@ app:
     enabled: ${MQ_ENABLED:false}
     retry-ttl-ms: ${MQ_RETRY_TTL_MS:2000}
     max-attempts: ${MQ_MAX_ATTEMPTS:3}
+    # outbox 补投：每 10 秒扫一次 PENDING 行；失败退避 5 秒起翻倍，上限 5 分钟；10 次仍失败标 FAILED。
+    outbox-relay-delay-ms: ${MQ_OUTBOX_RELAY_DELAY_MS:10000}
+    outbox-max-attempts: ${MQ_OUTBOX_MAX_ATTEMPTS:10}
+    outbox-backoff-base-ms: ${MQ_OUTBOX_BACKOFF_BASE_MS:5000}
+    outbox-backoff-max-ms: ${MQ_OUTBOX_BACKOFF_MAX_MS:300000}
   cache:
     jitter-ratio: 0.2
     null-ttl-seconds: 60

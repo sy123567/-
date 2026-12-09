@@ -93,9 +93,28 @@ JMeter summariser：无索引 `2200 in 00:00:15 = 145.8/s Avg: 105 Min: 26 Max: 
 
 JMeter summariser（含那一次注册）：`33887 in 00:00:16 = 2148.7/s Avg: 13 Err: 33766 (99.64%)`。
 
+### 场景 C 续：令牌桶多放行根因与修复（2026-12-08）
+
+上面 120 次放行（理论约 94 次）的原因已经查清并修好。
+
+根因：令牌桶 Lua 脚本的补充时间用的是客户端传来的 `System.currentTimeMillis()`。并发下 32 个线程的 `now` 到达 Redis 时是乱序的，`ts` 被写回一个更早的时间，下一次调用再从这个倒退的 `ts` 算 elapsed，同一段时间被重复计入补充，补充速率被系统性放大。用 Redis 直跑脚本复现：无抖动时 200 次调用放行 94 次（理论约 95），`now` 加 ±30ms 随机抖动后放行 161 次；±100ms 抖动放行 396 次。
+
+修复：`src/main/resources/redis/token-bucket.lua` 改用 Redis 服务端时间（`redis.call('TIME')`）算 `now`，不再用客户端传来的时间戳；`AiTokenBucket` 不再传 `now` 参数。Redis 单线程执行脚本，TIME 在执行顺序上单调递增，不会倒退。回归测试 `AiTokenBucketTest.concurrentCallsDoNotOverAdmit`（16 线程压约 3 秒，断言放行不超过 50 次）。
+
+修复前后实测（同为 32 线程、15 秒、容量 20、补充 5/秒，JMeter 5.6.3）：
+
+| | 样本 | 放行 200 | 拒绝 429 | 跨度 (s) | 理论上限（20 + 5×跨度） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 修复前（复现） | 1547 | 149 | 1397 | 15.05 | 约 95 |
+| 修复前（复现 2） | 1913 | 175 | 1737 | 15.15 | 约 96 |
+| 修复后 | 1193 | 83 | 1109 | 14.89 | 约 95 |
+
+修复后每秒放行：首秒 20（初始容量），之后每秒 4–6 次，稳态约 5/秒，与配置一致；`ai.bucket.tryAcquire` 计数 allowed=83、rejected=1109，无 fail-open。原始 CSV 在 `docs/measurements/perf/rate-limit-repro2.csv`（修复前）、`rate-limit-repro3.csv`（修复前 2）、`rate-limit-fixed.csv`（修复后）。
+
+另外，复现时发现一个沙箱环境问题（与代码无关）：本机 Java 走 IPv4 回环连 MySQL/Redis 会丢包重置——JDBC 报 `EOFException`、Lettuce 报 `Unable to connect to localhost:6379`、JMeter 报 `Connection reset`。应用改用 IPv6 回环（`DB_HOST=[::1]`、`REDIS_HOST=ip6-localhost`）后恢复；JMeter 用 `-Jhost=ip6-localhost`。Docker compose 内服务间走容器网络，不受此影响。
+
 ## 没测成的
 
 - 没有用 Docker，也没有第二台机器。缓存、数据库、压测客户端抢同一台 4 核 CPU。
 - 缓存对比测的是热 key 命中，不是过期瞬间的互斥重建。重建逻辑在 `ResilientRedisCache.resolve` 里，这轮压测没有单独打 miss。
-- 限流数字不能当成“刚好等于容量 + 补充速率 × 时间”的证明，实测放行次数高于这个式子。
 - `docker compose` 没有跑。

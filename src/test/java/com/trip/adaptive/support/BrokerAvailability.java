@@ -36,8 +36,9 @@ public final class BrokerAvailability {
         registry.add("spring.rabbitmq.host", container::getHost);
         registry.add("spring.rabbitmq.port", container::getAmqpPort);
       } else {
-        description = "localhost:5672";
-        registry.add("spring.rabbitmq.host", () -> "127.0.0.1");
+        description = "[::1]:5672";
+        // Spring AMQP 要求 IPv6 地址加方括号。
+        registry.add("spring.rabbitmq.host", () -> "[::1]");
         registry.add("spring.rabbitmq.port", () -> "5672");
       }
     }
@@ -61,7 +62,8 @@ public final class BrokerAvailability {
 
   private static boolean portOpen(int port) {
     try (Socket socket = new Socket()) {
-      socket.connect(new InetSocketAddress("127.0.0.1", port), 300);
+      // 同 EmbeddedRedis：本机沙箱里 Java 走 IPv4 回环会丢包/挂起，走 ::1 正常。
+      socket.connect(new InetSocketAddress("::1", port), 300);
       return true;
     } catch (IOException ex) {
       return false;

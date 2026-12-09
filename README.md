@@ -50,6 +50,33 @@ npm run lint
 Swagger UI：`http://localhost:8080/swagger-ui.html`
 健康检查：`http://localhost:8080/actuator/health`
 
+## Docker 一键启动
+
+```bash
+docker compose up --build -d   # 首次构建会下载 Maven 依赖，需要能访问 Maven Central
+docker compose ps              # 四个容器都 healthy 后应用才启动
+docker compose logs -f app     # 看应用日志
+docker compose down            # 停掉；加 -v 会同时删掉 MySQL 数据卷
+```
+
+一次拉起四个容器：
+
+| 容器 | 镜像 | 端口 | 说明 |
+| --- | --- | --- | --- |
+| mysql | mysql:8.0 | 3306 | 库 `trip_adaptive`，用户 `trip` / `trip`，root 密码 `root` |
+| redis | redis:7-alpine | 6379 | 令牌桶与缓存 |
+| rabbitmq | rabbitmq:3.13-management | 5672 / 15672 | 消息队列；管理台 `http://localhost:15672`（guest / guest） |
+| app | 本地构建（eclipse-temurin:17-jdk） | 8080 | 应用；等上面三个健康检查通过后才启动 |
+
+访问地址：应用 `http://localhost:8080`，Swagger `http://localhost:8080/swagger-ui.html`，健康检查 `http://localhost:8080/actuator/health`。
+
+排错：
+
+- 某个端口已被占用（3306 / 6379 / 5672 / 8080）：改 `docker-compose.yml` 里对应的宿主机端口映射。
+- 构建失败：先确认能访问 Docker Hub 与 Maven Central；`docker compose build --no-cache` 可强制重新构建。
+- 容器反复重启：`docker compose ps` 看哪个不健康，`docker compose logs <服务名>` 看具体报错；MySQL 首次初始化需要半分钟左右，`app` 会等它健康后再启动。
+- compose 里的密码（`trip` / `root` / `guest`）只供本地开发，生产使用请改环境变量覆盖。
+
 ## 主要能力
 
 ### 行程与小组生命周期

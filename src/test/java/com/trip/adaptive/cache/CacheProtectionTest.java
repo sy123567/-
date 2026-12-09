@@ -29,7 +29,7 @@ class CacheProtectionTest {
   static void startRedis() {
     redisServer = EmbeddedRedis.start();
     RedisStandaloneConfiguration configuration =
-        new RedisStandaloneConfiguration("127.0.0.1", redisServer.port());
+        new RedisStandaloneConfiguration(EmbeddedRedis.HOST, redisServer.port());
     connectionFactory = new LettuceConnectionFactory(configuration);
     connectionFactory.afterPropertiesSet();
     redis = new StringRedisTemplate(connectionFactory);

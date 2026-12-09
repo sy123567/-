@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.trip.adaptive.cache.ResilientRedisCache;
 
 /**
- * 只在 {@code app.perf.enabled=true} 时注册。同一条热点行，一条路径每次打 MySQL，另一条走 {@link ResilientRedisCache}（命中直接返回，未命中
- * SETNX 互斥重建）。
+ * 只在 {@code app.perf.enabled=true} 时注册。同一条热点行，一条路径每次打 MySQL，另一条走 {@link
+ * ResilientRedisCache}（命中直接返回，未命中 SETNX 互斥重建）。
  */
 @RestController
 @RequestMapping("/api/perf")

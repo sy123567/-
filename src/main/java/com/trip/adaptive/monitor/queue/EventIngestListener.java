@@ -46,9 +46,10 @@ public class EventIngestListener {
       try {
         int next = message.attempt() + 1;
         if (next >= maxAttempts) {
-          publisher.send(EventQueueNames.ROUTING_DEAD, message.withAttempt(next));
+          // 原消息本身还在队列里，转发重试/死信不用再写 outbox 行。
+          publisher.sendRaw(EventQueueNames.ROUTING_DEAD, message.withAttempt(next));
         } else {
-          publisher.send(EventQueueNames.ROUTING_RETRY, message.withAttempt(next));
+          publisher.sendRaw(EventQueueNames.ROUTING_RETRY, message.withAttempt(next));
         }
         channel.basicAck(deliveryTag, false);
       } catch (RuntimeException publishFailed) {
