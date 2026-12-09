@@ -7,7 +7,11 @@ services:
       MYSQL_PASSWORD: trip
       MYSQL_ROOT_PASSWORD: root
     ports:
-      - "3306:3306"
+      # 本机 3306 已被占用时用 MYSQL_PORT=3307 之类覆盖宿主机端口。
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      # 命名卷：docker compose down 后数据仍在，只有 down -v 才会删掉。
+      - mysql-data:/var/lib/mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
@@ -61,3 +65,13 @@ services:
       MQ_ENABLED: "true"
     ports:
       - "8080:8080"
+    healthcheck:
+      # /actuator/health 已在安全配置里放行，不带 token 也能访问。
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+volumes:
+  mysql-data:

@@ -95,6 +95,87 @@ class OutboxRelayTest {
             + BrokerAvailability.describe());
   }
 
+  @Test
+  void failedRelayKeepsRowPendingWithBackoffAndDoesNotRetryBeforeNextAttempt() throws Exception {
+    String source = "outbox-retry-" + System.nanoTime();
+    insertRow(source, Status.PENDING, 0, LocalDateTime.now().minusMinutes(1), LocalDateTime.now());
+
+    // 60 秒退避：第一次补投失败后行留 PENDING，attemptCount +1，nextAttemptAt 推后 60 秒。
+    OutboxRelay retryRelay =
+        new OutboxRelay(outbox, brokenPublisher(), objectMapper, 10, 60000L, 300000L);
+    retryRelay.relay();
+    OutboxMessage afterFirst = rowFor(source);
+    assertThat(afterFirst.getStatus()).isEqualTo(Status.PENDING);
+    assertThat(afterFirst.getAttemptCount()).isEqualTo(1);
+    assertThat(afterFirst.getLastError()).isNotBlank();
+    assertThat(afterFirst.getNextAttemptAt()).isAfter(LocalDateTime.now());
+    assertThat(afterFirst.getNextAttemptAt()).isBefore(LocalDateTime.now().plusMinutes(2));
+
+    // 立刻再跑一轮：未到 nextAttemptAt，不会重复尝试。
+    retryRelay.relay();
+    assertThat(rowFor(source).getAttemptCount()).isEqualTo(1);
+    System.out.println("MEASURE outbox retry-backoff status=PENDING attempts=1");
+  }
+
+  @Test
+  void rowMarkedFailedAfterMaxAttemptsAndNotRetried() throws Exception {
+    String source = "outbox-failed-" + System.nanoTime();
+    // 已试过 maxAttempts-1 次，再失败一次即标 FAILED。
+    insertRow(source, Status.PENDING, 1, LocalDateTime.now().minusMinutes(1), LocalDateTime.now());
+
+    OutboxRelay failingRelay =
+        new OutboxRelay(outbox, brokenPublisher(), objectMapper, 2, 60000L, 300000L);
+    failingRelay.relay();
+    OutboxMessage afterFirst = rowFor(source);
+    assertThat(afterFirst.getStatus()).isEqualTo(Status.FAILED);
+    assertThat(afterFirst.getAttemptCount()).isEqualTo(2);
+    assertThat(afterFirst.getLastError()).isNotBlank();
+
+    // 再跑一轮：FAILED 行不再被捞起。
+    failingRelay.relay();
+    assertThat(rowFor(source).getStatus()).isEqualTo(Status.FAILED);
+    System.out.println("MEASURE outbox max-attempts status=FAILED attempts=2");
+  }
+
+  @Test
+  void staleSendingRowIsResetAndDelivered() throws Exception {
+    String source = "outbox-stale-" + System.nanoTime();
+    // 模拟“认领后崩溃”：SENDING 行已超时 6 分钟（阈值 5 分钟）。
+    insertRow(
+        source,
+        Status.SENDING,
+        0,
+        LocalDateTime.now().minusMinutes(1),
+        LocalDateTime.now().minusMinutes(6));
+
+    relay.relay();
+    assertThat(rowFor(source).getStatus()).isEqualTo(Status.SENT);
+    assertThat(waitForEventRows(source, 1)).isEqualTo(1);
+    System.out.println(
+        "MEASURE outbox stale-sending-reset rows=1 status=SENT stored=1 broker="
+            + BrokerAvailability.describe());
+  }
+
+  private void insertRow(
+      String source,
+      Status status,
+      int attemptCount,
+      LocalDateTime nextAttemptAt,
+      LocalDateTime updatedAt)
+      throws Exception {
+    ExternalEvent event = event(source, "暴雨", LocalDateTime.of(2026, 5, 1, 9, 0));
+    OutboxMessage row = new OutboxMessage();
+    row.setExchange(EventQueueNames.EXCHANGE);
+    row.setRoutingKey(EventQueueNames.ROUTING_MAIN);
+    row.setPayload(objectMapper.writeValueAsString(EventIngestMessage.external(event)));
+    row.setStatus(status);
+    row.setAttemptCount(attemptCount);
+    row.setNextAttemptAt(nextAttemptAt);
+    row.setCreatedAt(updatedAt);
+    row.setUpdatedAt(updatedAt);
+    outbox.save(row);
+  }
+
   private EventIngestPublisher brokenPublisher() {
     // 故意连一个不存在的端口，模拟 broker 挂掉；用 ::1 避免本机 IPv4 回环挂起。
     // Spring AMQP 要求 IPv6 地址加方括号。
