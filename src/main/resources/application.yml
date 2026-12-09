@@ -2,7 +2,7 @@ server:
   port: 8080
 spring:
   datasource:
-    url: jdbc:mysql://${DB_HOST}:3306/trip_adaptive?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    url: jdbc:mysql://${DB_HOST}:3306/trip_adaptive?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
     username: ${DB_USER}
     password: ${DB_PASSWORD}
   jpa:
@@ -29,6 +29,19 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 2000ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 10
+        default-requeue-rejected: false
+        missing-queues-fatal: false
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
@@ -38,10 +51,12 @@ management:
   health:
     redis:
       enabled: false
+    rabbit:
+      enabled: ${MQ_ENABLED:false}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
 app:
   # 数据看板等管理端能力只对这里列出的邮箱开放，多个邮箱用逗号分隔
   admin-emails: ${ADMIN_EMAILS:admin@example.com}
@@ -64,6 +79,34 @@ app:
   jwt:
     secret: ${JWT_SECRET:dev-only-change-this-jwt-secret-to-a-long-random-value}
     expiration: ${JWT_EXPIRATION:86400000}
+  # 消息队列默认关闭：没有 RabbitMQ 时事件接入仍走同步路径。docker-compose 会打开。
+  mq:
+    enabled: ${MQ_ENABLED:false}
+    retry-ttl-ms: ${MQ_RETRY_TTL_MS:2000}
+    max-attempts: ${MQ_MAX_ATTEMPTS:3}
+    # outbox 补投：每 10 秒扫一次 PENDING 行；失败退避 5 秒起翻倍，上限 5 分钟；10 次仍失败标 FAILED。
+    outbox-relay-delay-ms: ${MQ_OUTBOX_RELAY_DELAY_MS:10000}
+    outbox-max-attempts: ${MQ_OUTBOX_MAX_ATTEMPTS:10}
+    outbox-backoff-base-ms: ${MQ_OUTBOX_BACKOFF_BASE_MS:5000}
+    outbox-backoff-max-ms: ${MQ_OUTBOX_BACKOFF_MAX_MS:300000}
+  cache:
+    jitter-ratio: 0.2
+    null-ttl-seconds: 60
+    rebuild-lock-seconds: 10
+    rebuild-wait-millis: 300
+    double-delete-delay-ms: 500
+    bloom-bits: 1048576
+    bloom-hashes: 7
+  lock:
+    watchdog-timeout-ms: 30000
+  ai:
+    rate-limit:
+      enabled: true
+      capacity: ${AI_RATE_CAPACITY:20}
+      refill-per-second: ${AI_RATE_REFILL:5}
+  # 压测接口默认关闭。打开后 /api/perf/** 不鉴权，只用于本机对比直查数据库和缓存。
+  perf:
+    enabled: ${PERF_ENABLED:false}
 
 weather:
   cache-ttl-minutes: ${WEATHER_CACHE_TTL:60}   # alerts/forecast 缓存 30 分钟

@@ -7,13 +7,13 @@ import java.util.List;
 import java.util.Locale;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.trip.adaptive.cache.ResilientRedisCache;
 
 @Component
 public class BaiduMapClient {
@@ -30,7 +30,7 @@ public class BaiduMapClient {
 
   private final RestTemplate http = buildHttp();
   private final ObjectMapper mapper = new ObjectMapper();
-  private final StringRedisTemplate redis;
+  private final ResilientRedisCache cache;
 
   @Value("${app.baidu.ak:}")
   private String ak;
@@ -41,8 +41,8 @@ public class BaiduMapClient {
   @Value("${app.baidu.host:https://api.map.baidu.com}")
   private String host;
 
-  public BaiduMapClient(StringRedisTemplate redis) {
-    this.redis = redis;
+  public BaiduMapClient(ResilientRedisCache cache) {
+    this.cache = cache;
   }
 
   public boolean enabled() {
@@ -547,32 +547,29 @@ public class BaiduMapClient {
   }
 
   private JsonNode getCached(String cacheKey, String requestUrl, Duration ttl) {
+    if (requestUrl == null) return null;
     try {
-      String cached = redis.opsForValue().get(cacheKey);
-      if (cached != null) {
-        try {
-          JsonNode root = mapper.readTree(cached);
-          if (ok(root)) return root;
-        } catch (Exception ignored) {
-          // 缓存内容损坏时继续请求百度接口。
-        }
-      }
-    } catch (Exception ignored) {
-      // Redis 读取失败时跳过缓存，仍然请求百度接口。
-    }
-    try {
-      // requestUrl 已由 url() 完成百分号编码，须以 URI 发送，避免 RestTemplate 二次编码破坏中文参数。
-      String body = http.getForObject(java.net.URI.create(requestUrl), String.class);
-      if (body == null || body.isBlank()) return null;
+      String body =
+          cache.resolve(
+              cacheKey,
+              ttl,
+              () -> {
+                try {
+                  // requestUrl 已由 url() 完成百分号编码，须以 URI 发送，避免 RestTemplate 二次编码破坏中文参数。
+                  String loaded = http.getForObject(java.net.URI.create(requestUrl), String.class);
+                  if (loaded == null || loaded.isBlank()) return null;
+                  JsonNode root = mapper.readTree(loaded);
+                  // 百度返回的业务错误按“没有这条数据”做短 TTL 空值，挡住不存在地址的穿透。
+                  return ok(root) ? loaded : null;
+                } catch (RuntimeException ex) {
+                  throw ex;
+                } catch (Exception ex) {
+                  throw new IllegalStateException(ex);
+                }
+              });
+      if (body == null) return null;
       JsonNode root = mapper.readTree(body);
-      if (ok(root)) {
-        try {
-          redis.opsForValue().set(cacheKey, body, ttl);
-        } catch (Exception ignored) {
-          // Redis 写入失败不影响百度接口结果。
-        }
-      }
-      return root;
+      return ok(root) ? root : null;
     } catch (Exception ignored) {
       return null;
     }

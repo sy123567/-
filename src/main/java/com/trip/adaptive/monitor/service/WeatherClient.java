@@ -1,5 +1,7 @@
 package com.trip.adaptive.monitor.service;
 
+import java.time.Duration;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -7,6 +9,7 @@ import org.springframework.web.client.RestTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.trip.adaptive.cache.ResilientRedisCache;
 
 @Component
 public class WeatherClient {
@@ -19,9 +22,11 @@ public class WeatherClient {
   private final RestTemplate http = buildHttp();
   private final ObjectMapper mapper = new ObjectMapper();
   public final StringRedisTemplate redis;
+  private final ResilientRedisCache cache;
 
-  public WeatherClient(StringRedisTemplate redis) {
+  public WeatherClient(StringRedisTemplate redis, ResilientRedisCache cache) {
     this.redis = redis;
+    this.cache = cache;
   }
 
   private static final String LOC_KEY_PREFIX = "wx:lockey:";
@@ -46,14 +51,12 @@ public class WeatherClient {
   // 经纬度请求
   public String locationKey(double lat, double lon) {
     String cacheKey = LOC_KEY_PREFIX + String.format("%.4f,%.4f", lat, lon);
-    try {
-      String cached = redis.opsForValue().get(cacheKey);
-      if (cached != null) return cached;
-    } catch (Exception ex) {
-      // Redis 不可用时降级：跳过缓存，直接查 API
-    }
-    JsonNode n =
-        get(
+    return cache.resolve(cacheKey, Duration.ofDays(7), () -> fetchLocationKey(lat, lon));
+  }
+
+  private String fetchLocationKey(double lat, double lon) {
+    String body =
+        http.getForObject(
             host
                 + "/locations/v1/cities/geoposition/search.json?apikey="
                 + key
@@ -61,16 +64,15 @@ public class WeatherClient {
                 + lat
                 + ","
                 + lon
-                + "&language=zh-cn");
-    String loc = (n != null && n.hasNonNull("Key")) ? n.get("Key").asText() : null;
-    if (loc != null) {
-      try {
-        redis.opsForValue().set(cacheKey, loc);
-      } catch (Exception ignore) {
-        // 写缓存失败不影响返回
-      }
+                + "&language=zh-cn",
+            String.class);
+    if (body == null || body.isBlank()) return null;
+    try {
+      JsonNode n = mapper.readTree(body);
+      return (n != null && n.hasNonNull("Key")) ? n.get("Key").asText() : null;
+    } catch (Exception ex) {
+      throw new IllegalStateException(ex);
     }
-    return loc;
   }
 
   // 灾害预警
@@ -157,16 +159,15 @@ public class WeatherClient {
 
   private JsonNode getCached(String cacheKey, String url) {
     try {
-      String cached = redis.opsForValue().get(cacheKey);
-      if (cached != null) return mapper.readTree(cached); // 命中缓存,不发 HTTP
-      String body = http.getForObject(url, String.class);
+      String body =
+          cache.resolve(
+              cacheKey,
+              java.time.Duration.ofMinutes(cacheTtlMinutes),
+              () -> http.getForObject(url, String.class));
       if (body == null) return null;
-      redis
-          .opsForValue()
-          .set(cacheKey, body, java.time.Duration.ofMinutes(cacheTtlMinutes)); // 存原始 JSON,带 TTL
       return mapper.readTree(body);
     } catch (Exception e) {
-      return null; // 失败降级
+      return null;
     }
   }
 

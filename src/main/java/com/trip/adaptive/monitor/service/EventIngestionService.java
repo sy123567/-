@@ -66,6 +66,16 @@ public class EventIngestionService {
     return events.save(e);
   }
 
+  /** 与天气/城市事件落库共用的幂等键：source + placeName + startTime + tripId。已存在则不再插入。 */
+  @Transactional
+  public ExternalEvent saveIfAbsent(ExternalEvent e) {
+    if (events.existsBySourceAndPlaceNameAndStartTimeAndTripId(
+        e.getSource(), e.getPlaceName(), e.getStartTime(), e.getTripId())) {
+      return null;
+    }
+    return events.save(e);
+  }
+
   public List<ExternalEvent> all() {
     return events.findAll();
   }
@@ -262,10 +272,8 @@ public class EventIngestionService {
   // 去重键必须带 tripId：不同行程可能停留在同一地点/同一时间，若省略 tripId 会导致某个行程的天气事件
   // 被其它行程"抢占"而丢失，进而出现事件跨行程串号、以及监测有事件但影响分析查不到的不一致。
   private void save(java.util.List<ExternalEvent> out, ExternalEvent e) {
-    if (!events.existsBySourceAndPlaceNameAndStartTimeAndTripId(
-        e.getSource(), e.getPlaceName(), e.getStartTime(), e.getTripId())) {
-      out.add(events.save(e));
-    }
+    ExternalEvent saved = saveIfAbsent(e);
+    if (saved != null) out.add(saved);
   }
 
   private static String text(JsonNode node, String field, String def) {
