@@ -1,19 +1,26 @@
 package com.trip.adaptive;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.trip.adaptive.exception.ApiException;
 import com.trip.adaptive.monitor.service.TripMonitorGuard;
 
+@SpringBootTest
 class TripMonitorGuardTest {
-  /** 同一行程的监测必须串行：并发重建事件会让影响评估写到已被删除的事件上。 */
+  @Autowired TripMonitorGuard guard;
+  @Autowired JdbcTemplate jdbc;
+
   @Test
   void sameTripRunsSerially() throws Exception {
-    TripMonitorGuard guard = new TripMonitorGuard();
     AtomicInteger concurrent = new AtomicInteger();
     AtomicInteger maxConcurrent = new AtomicInteger();
     CountDownLatch done = new CountDownLatch(8);
@@ -25,7 +32,7 @@ class TripMonitorGuardTest {
                       () -> {
                         maxConcurrent.accumulateAndGet(concurrent.incrementAndGet(), Math::max);
                         try {
-                          Thread.sleep(5);
+                          Thread.sleep(20);
                         } catch (InterruptedException ignored) {
                           Thread.currentThread().interrupt();
                         }
@@ -34,14 +41,12 @@ class TripMonitorGuardTest {
                       }))
           .start();
     }
-    done.await();
+    assertThat(done.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
     assertThat(maxConcurrent.get()).isEqualTo(1);
   }
 
-  /** 不同行程之间不互相阻塞。 */
   @Test
   void differentTripsRunInParallel() throws Exception {
-    TripMonitorGuard guard = new TripMonitorGuard();
     CountDownLatch bothInside = new CountDownLatch(2);
     Runnable task =
         () -> {
@@ -59,5 +64,39 @@ class TripMonitorGuardTest {
     first.join();
     second.join();
     assertThat(bothInside.getCount()).isZero();
+  }
+
+  @Test
+  void acquireTimeoutFailsClosed() throws Exception {
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread holder =
+        new Thread(
+            () ->
+                guard.runExclusively(
+                    99L,
+                    () -> {
+                      held.countDown();
+                      try {
+                        release.await();
+                      } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                      }
+                    }));
+    holder.start();
+    assertThat(held.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    assertThatThrownBy(() -> guard.runExclusively(99L, () -> "nope"))
+        .isInstanceOf(ApiException.class)
+        .hasMessageContaining("请稍后重试");
+    release.countDown();
+    holder.join();
+  }
+
+  @Test
+  void expiredLeaseCanBeTakenOver() {
+    jdbc.update(
+        "INSERT INTO trip_monitor_lock (trip_id, owner, expires_at) VALUES (55, 'stale', DATE_SUB(NOW(6), INTERVAL 1 MINUTE))");
+    String result = guard.runExclusively(55L, () -> "ok");
+    assertThat(result).isEqualTo("ok");
   }
 }

@@ -1,5 +1,7 @@
 package com.trip.adaptive.monitor.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -10,6 +12,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
 public class WeatherClient {
+  private static final Logger log = LoggerFactory.getLogger(WeatherClient.class);
+
   @Value("${weather.cache-ttl-minutes:60}")
   private long cacheTtlMinutes;
 
@@ -50,7 +54,7 @@ public class WeatherClient {
       String cached = redis.opsForValue().get(cacheKey);
       if (cached != null) return cached;
     } catch (Exception ex) {
-      // Redis 不可用时降级：跳过缓存，直接查 API
+      log.warn("weather location cache read failed: {}", ex.getMessage());
     }
     JsonNode n =
         get(
@@ -66,8 +70,8 @@ public class WeatherClient {
     if (loc != null) {
       try {
         redis.opsForValue().set(cacheKey, loc);
-      } catch (Exception ignore) {
-        // 写缓存失败不影响返回
+      } catch (Exception ex) {
+        log.warn("weather location cache write failed: {}", ex.getMessage());
       }
     }
     return loc;
@@ -121,6 +125,7 @@ public class WeatherClient {
       return new WeatherSummary(
           true, loc, tempMin, tempMax, phrase, hasAlert, hasPrecipitation, null, "live");
     } catch (Exception ex) {
+      log.warn("weather summary failed, using climate fallback: {}", ex.getMessage());
       return climate(lat, lon, null);
     }
   }
@@ -151,7 +156,8 @@ public class WeatherClient {
       String body = http.getForObject(url, String.class);
       return body == null ? null : mapper.readTree(body);
     } catch (Exception e) {
-      return null; // 请求失败：返回 null，由上层按常年同期推算
+      log.warn("weather http failed: {}", e.getMessage());
+      return null;
     }
   }
 
@@ -166,7 +172,8 @@ public class WeatherClient {
           .set(cacheKey, body, java.time.Duration.ofMinutes(cacheTtlMinutes)); // 存原始 JSON,带 TTL
       return mapper.readTree(body);
     } catch (Exception e) {
-      return null; // 失败降级
+      log.warn("weather cached fetch failed: {}", e.getMessage());
+      return null;
     }
   }
 

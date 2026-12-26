@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -14,6 +15,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.Version;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
@@ -48,6 +50,10 @@ public class NodeChange {
 
   @Enumerated(EnumType.STRING)
   private Enums.NodeStatus prevStatus;
+
+  @Version
+  @Column(nullable = false)
+  private long version;
 
   // 节点级投票随变更一起删除，避免方案/行程被清理时撞上外键。
   @JsonIgnore
@@ -215,6 +221,10 @@ public class NodeChange {
 
   public Enums.NodeStatus getPrevStatus() {
     return prevStatus;
+  }
+
+  public long getVersion() {
+    return version;
   }
 
   public void setPrevStatus(Enums.NodeStatus v) {

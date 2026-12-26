@@ -7,10 +7,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import jakarta.transaction.Transactional;
-
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.trip.adaptive.domain.Enums;
@@ -63,7 +63,25 @@ public class EventIngestionService {
   }
 
   public ExternalEvent ingest(ExternalEvent e) {
-    return events.save(e);
+    return saveIfAbsent(e);
+  }
+
+  @Transactional
+  public ExternalEvent saveIfAbsent(ExternalEvent e) {
+    return events
+        .findBySourceAndPlaceNameAndStartTimeAndTripId(
+            e.getSource(), e.getPlaceName(), e.getStartTime(), e.getTripId())
+        .orElseGet(
+            () -> {
+              try {
+                return events.save(e);
+              } catch (DataIntegrityViolationException ex) {
+                return events
+                    .findBySourceAndPlaceNameAndStartTimeAndTripId(
+                        e.getSource(), e.getPlaceName(), e.getStartTime(), e.getTripId())
+                    .orElseThrow(() -> ex);
+              }
+            });
   }
 
   public List<ExternalEvent> all() {
@@ -264,7 +282,7 @@ public class EventIngestionService {
   private void save(java.util.List<ExternalEvent> out, ExternalEvent e) {
     if (!events.existsBySourceAndPlaceNameAndStartTimeAndTripId(
         e.getSource(), e.getPlaceName(), e.getStartTime(), e.getTripId())) {
-      out.add(events.save(e));
+      out.add(saveIfAbsent(e));
     }
   }
 

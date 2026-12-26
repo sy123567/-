@@ -20,8 +20,7 @@ public class JwtService {
   private final long expiration;
 
   public JwtService(
-      @Value("${app.jwt.secret:dev-only-change-this-jwt-secret-to-a-long-random-value}")
-          String secret,
+      @Value("${app.jwt.secret}") String secret,
       @Value("${app.jwt.expiration:86400000}") long expiration) {
     if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
       throw new IllegalArgumentException("JWT secret must be at least 32 UTF-8 bytes");

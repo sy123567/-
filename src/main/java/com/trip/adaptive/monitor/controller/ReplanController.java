@@ -4,29 +4,57 @@ import java.util.List;
 
 import jakarta.validation.constraints.NotBlank;
 
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.trip.adaptive.domain.User;
 import com.trip.adaptive.monitor.service.ReplacementCandidateService.Candidate;
 import com.trip.adaptive.monitor.service.ReplanningService;
+import com.trip.adaptive.monitor.service.TripMonitorGuard;
+import com.trip.adaptive.service.IdempotencyService;
+import com.trip.adaptive.service.TripService;
 
 @RestController
 @RequestMapping("/api")
 public class ReplanController {
   private final ReplanningService s;
+  private final TripMonitorGuard guard;
+  private final TripService trips;
+  private final IdempotencyService idempotency;
 
-  public ReplanController(ReplanningService s) {
+  public ReplanController(
+      ReplanningService s,
+      TripMonitorGuard guard,
+      TripService trips,
+      IdempotencyService idempotency) {
     this.s = s;
+    this.guard = guard;
+    this.trips = trips;
+    this.idempotency = idempotency;
   }
 
   @PostMapping("/trips/{id}/replan")
-  public List<?> generate(@PathVariable Long id) {
-    return s.generate(id);
+  public List<?> generate(
+      @PathVariable Long id,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
+      Authentication authentication) {
+    User user = (User) authentication.getPrincipal();
+    trips.requireMember(id, user);
+    return idempotency.execute(
+        user.getId(),
+        "POST /api/trips/" + id + "/replan",
+        idemKey,
+        String.valueOf(id),
+        new TypeReference<java.util.List<com.trip.adaptive.domain.AlternativePlan>>() {},
+        () -> guard.runExclusively(id, () -> s.generate(id)));
   }
 
   @GetMapping("/trips/{id}/plans")

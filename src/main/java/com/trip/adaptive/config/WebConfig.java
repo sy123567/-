@@ -12,6 +12,6 @@ public class WebConfig implements WebMvcConfigurer {
         .addMapping("/api/**")
         .allowedOriginPatterns("http://localhost:5173", "http://localhost:4173")
         .allowedMethods("*")
-        .allowedHeaders("Authorization", "Content-Type");
+        .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Trace-Id");
   }
 }

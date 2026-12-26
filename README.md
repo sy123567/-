@@ -28,9 +28,11 @@ docs/             需求 / 设计 / 数据库 / UML / SQL
 ## 如何运行
 要求 Java 17、Maven 3.9+、Node 18+。
 
-后端：
+后端依赖 MySQL、Redis、RabbitMQ。可用仓库根目录的 `docker compose up -d mysql redis rabbitmq` 拉起中间件。
+
 ```bash
-export DB_HOST=localhost DB_USER=root DB_PASSWORD=your-password
+export DB_HOST=localhost DB_USER=trip DB_PASSWORD=trip
+export JWT_SECRET='replace-with-at-least-32-random-bytes-secret'
 ./mvnw spring-boot:run
 ```
 前端：
@@ -117,4 +119,6 @@ Swagger UI：`http://localhost:8080/swagger-ui.html`
 | `app.qweather.*` | `QWEATHER_KEY` / `QWEATHER_HOST` | 天气事件采集 |
 | `app.baidu.*` | `BAIDU_MAP_AK` / `BAIDU_JS_AK` | 地图与地点检索 |
 
-数据库结构由 `ddl-auto: update` 维护；`docs/sql/schema.sql` 中同步了 `alternative_plan.archived`、`change_log.type/details`、`user.admin` 等新增列，升级已有环境时可参考。
+数据库结构由 Flyway 管理（`src/main/resources/db/migration`），启动时自动迁移；Hibernate 仅做 `validate`。`docs/sql/schema.sql` 仍可作为人工对照，但不再作为运行时建表来源。
+
+关键写接口要求请求头 `Idempotency-Key`。同一用户、同一接口、同一幂等键会重放首次成功结果。行程监测使用数据库租约锁，获取超时返回冲突，锁存储不可用时拒绝请求。外部事件接入经本地 Outbox 投递到 RabbitMQ，失败进入延迟重试，超过次数进入死信队列。

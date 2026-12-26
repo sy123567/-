@@ -6,6 +6,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
 public class BaiduMapClient {
+  private static final Logger log = LoggerFactory.getLogger(BaiduMapClient.class);
   private static final Duration SEARCH_TTL = Duration.ofHours(24);
   private static final Duration DETAIL_TTL = Duration.ofHours(24);
   private static final Duration ROUTE_TTL = Duration.ofHours(6);
@@ -553,12 +556,12 @@ public class BaiduMapClient {
         try {
           JsonNode root = mapper.readTree(cached);
           if (ok(root)) return root;
-        } catch (Exception ignored) {
-          // 缓存内容损坏时继续请求百度接口。
+        } catch (Exception ex) {
+          log.warn("baidu cache payload invalid: {}", ex.getMessage());
         }
       }
-    } catch (Exception ignored) {
-      // Redis 读取失败时跳过缓存，仍然请求百度接口。
+    } catch (Exception ex) {
+      log.warn("baidu cache read failed: {}", ex.getMessage());
     }
     try {
       // requestUrl 已由 url() 完成百分号编码，须以 URI 发送，避免 RestTemplate 二次编码破坏中文参数。
@@ -568,12 +571,13 @@ public class BaiduMapClient {
       if (ok(root)) {
         try {
           redis.opsForValue().set(cacheKey, body, ttl);
-        } catch (Exception ignored) {
-          // Redis 写入失败不影响百度接口结果。
+        } catch (Exception ex) {
+          log.warn("baidu cache write failed: {}", ex.getMessage());
         }
       }
       return root;
-    } catch (Exception ignored) {
+    } catch (Exception ex) {
+      log.warn("baidu http failed: {}", ex.getMessage());
       return null;
     }
   }
@@ -585,7 +589,8 @@ public class BaiduMapClient {
         builder.queryParam(parameters[i], parameters[i + 1]);
       }
       return builder.queryParam("ak", ak).build().encode().toUriString();
-    } catch (Exception ignored) {
+    } catch (Exception ex) {
+      log.warn("baidu url build failed: {}", ex.getMessage());
       return null;
     }
   }

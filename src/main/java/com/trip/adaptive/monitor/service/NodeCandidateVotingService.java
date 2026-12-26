@@ -60,7 +60,10 @@ public class NodeCandidateVotingService {
       Double lat,
       Double lng,
       String comment) {
-    NodeChange change = change(changeId);
+    NodeChange change =
+        changes
+            .findByIdForUpdate(changeId)
+            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     requireOpen(change);
     GroupMember member =
         members.findById(memberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
@@ -89,7 +92,10 @@ public class NodeCandidateVotingService {
   /** 计票，并在达到法定人数且有唯一领先项时把结果写回节点变更。 */
   @Transactional
   public NodeVoteTally tally(Long changeId) {
-    NodeChange change = change(changeId);
+    NodeChange change =
+        changes
+            .findByIdForUpdate(changeId)
+            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     NodeVoteTally result = compute(change, votes.findByNodeChangeIdOrderByVotedAtAsc(changeId));
     if (!result.decided() || result.options().isEmpty()) return result;
     OptionTally leading = result.options().get(0);

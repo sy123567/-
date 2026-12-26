@@ -39,6 +39,8 @@ public class SecurityConfig {
                         "/api/auth/login",
                         "/api/auth/register",
                         "/api/auth/logout",
+                        "/actuator/health",
+                        "/actuator/health/**",
                         "/swagger-ui.html",
                         "/swagger-ui/**",
                         "/v3/api-docs/**",
@@ -47,7 +49,6 @@ public class SecurityConfig {
                         "/index.html",
                         "/assets/**")
                     .permitAll()
-                    // 上传的图片由 <img> 直接加载，带不上鉴权头，只放开读取。
                     .requestMatchers(HttpMethod.GET, "/api/uploads/images/**")
                     .permitAll()
                     .anyRequest()

@@ -69,6 +69,7 @@ class NodeCandidateVotingServiceTest {
     change.setNewPlaceName("原方案的博物馆");
 
     when(changes.findById(11L)).thenReturn(Optional.of(change));
+    when(changes.findByIdForUpdate(11L)).thenReturn(Optional.of(change));
     when(votes.findByNodeChangeIdOrderByVotedAtAsc(11L)).thenReturn(stored);
     when(votes.save(any(NodeCandidateVote.class)))
         .thenAnswer(

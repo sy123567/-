@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
@@ -33,6 +34,10 @@ public class PlanVote {
 
   private String comment;
   private LocalDateTime votedAt;
+
+  @Version
+  @jakarta.persistence.Column(nullable = false)
+  private long version;
 
   public PlanVote() {
     votedAt = LocalDateTime.now();
@@ -76,5 +81,9 @@ public class PlanVote {
 
   public LocalDateTime getVotedAt() {
     return votedAt;
+  }
+
+  public long getVersion() {
+    return version;
   }
 }
