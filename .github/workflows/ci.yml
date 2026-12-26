@@ -51,5 +51,14 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Frontend idempotency key reuse
+        working-directory: frontend
+        run: npm run test
+      - name: Prepare legacy upgrade database
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot -e "CREATE DATABASE IF NOT EXISTS trip_adaptive_legacy CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON trip_adaptive_legacy.* TO 'trip'@'%'; FLUSH PRIVILEGES;"
       - name: Compile and test
         run: ./mvnw -B verify

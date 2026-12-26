@@ -14,7 +14,7 @@ public class WeatherPollingJob {
   private final TripService trips;
   private final EventIngestPublisher publisher;
 
-  @Value("${weather.poll-enabled:true}")
+  @Value("${weather.poll-enabled:false}")
   private boolean pollEnabled;
 
   public WeatherPollingJob(TripService trips, EventIngestPublisher publisher) {

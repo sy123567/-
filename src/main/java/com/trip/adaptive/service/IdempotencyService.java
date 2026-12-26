@@ -145,7 +145,7 @@ public class IdempotencyService {
   private void complete(Long id, String token, Object result) {
     IdempotencyRecord record =
         records
-            .findById(id)
+            .findByIdForUpdate(id)
             .orElseThrow(() -> new IllegalStateException("idempotency row missing"));
     if (!token.equals(record.getOwnerToken()) || record.getStatus() != Status.IN_PROGRESS) {
       throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_TAKEOVER", "请求处理超时后已被接管，本次结果已丢弃");
@@ -161,7 +161,7 @@ public class IdempotencyService {
     tx.executeWithoutResult(
         status -> {
           records
-              .findById(id)
+              .findByIdForUpdate(id)
               .filter(record -> token.equals(record.getOwnerToken()))
               .filter(record -> record.getStatus() == Status.IN_PROGRESS)
               .ifPresent(

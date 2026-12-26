@@ -15,9 +15,9 @@ class FlywayMigrationTest {
   void baselineAppliedAndHardeningObjectsExist() {
     Integer versions =
         jdbc.queryForObject(
-            "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version = '1'",
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version IN ('1','2')",
             Integer.class);
-    assertThat(versions).isEqualTo(1);
+    assertThat(versions).isEqualTo(2);
     assertThat(tableExists("outbox_message")).isTrue();
     assertThat(tableExists("idempotency_record")).isTrue();
     assertThat(tableExists("trip_monitor_lock")).isTrue();

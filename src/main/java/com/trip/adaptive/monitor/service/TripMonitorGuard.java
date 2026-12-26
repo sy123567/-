@@ -2,6 +2,10 @@ package com.trip.adaptive.monitor.service;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -17,15 +21,23 @@ import com.trip.adaptive.exception.ApiException;
 /**
  * 同一行程的监测流水线跨实例互斥。锁落在数据库租约表上，获取失败或超时直接拒绝请求，不会退回单机锁。
  *
- * <p>锁必须在业务事务开启之前获取，否则后到的事务可能已经拿到旧快照。
+ * <p>持锁期间续租；写库前用 owner + fence 校验，租约被抢走后旧持有者不能继续写。
  */
 @Component
 public class TripMonitorGuard {
   private static final Logger log = LoggerFactory.getLogger(TripMonitorGuard.class);
+  private static final ThreadLocal<Hold> CURRENT = new ThreadLocal<>();
 
   private final JdbcTemplate jdbc;
   private final long acquireTimeoutMs;
   private final long leaseMs;
+  private final ScheduledExecutorService renewer =
+      Executors.newSingleThreadScheduledExecutor(
+          runnable -> {
+            Thread thread = new Thread(runnable, "trip-monitor-lock-renew");
+            thread.setDaemon(true);
+            return thread;
+          });
 
   public TripMonitorGuard(
       JdbcTemplate jdbc,
@@ -39,11 +51,23 @@ public class TripMonitorGuard {
   public <T> T runExclusively(Long tripId, Supplier<T> action) {
     if (tripId == null) return action.get();
     String owner = UUID.randomUUID().toString();
-    acquire(tripId, owner);
+    long fence = acquire(tripId, owner);
+    Hold hold = new Hold(tripId, owner, fence);
+    CURRENT.set(hold);
+    ScheduledFuture<?> renewal =
+        renewer.scheduleAtFixedRate(
+            () -> renew(hold),
+            Math.max(200, leaseMs / 3),
+            Math.max(200, leaseMs / 3),
+            TimeUnit.MILLISECONDS);
     try {
-      return action.get();
+      T result = action.get();
+      assertHeld();
+      return result;
     } finally {
-      release(tripId, owner);
+      renewal.cancel(false);
+      CURRENT.remove();
+      release(tripId, owner, fence);
     }
   }
 
@@ -56,11 +80,28 @@ public class TripMonitorGuard {
         });
   }
 
-  private void acquire(Long tripId, String owner) {
+  public void assertHeld() {
+    Hold hold = CURRENT.get();
+    if (hold == null) return;
+    Integer count =
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM trip_monitor_lock WHERE trip_id = ? AND owner = ? AND fence = ?"
+                + " AND expires_at > NOW(6)",
+            Integer.class,
+            hold.tripId,
+            hold.owner,
+            hold.fence);
+    if (count == null || count == 0) {
+      throw new ApiException(HttpStatus.CONFLICT, "LOCK_LOST", "行程监测锁已失效，本次写入已放弃");
+    }
+  }
+
+  private long acquire(Long tripId, String owner) {
     long deadline = System.currentTimeMillis() + acquireTimeoutMs;
     while (true) {
       try {
-        if (tryAcquire(tripId, owner)) return;
+        Long fence = tryAcquire(tripId, owner);
+        if (fence != null) return fence;
       } catch (DataAccessException ex) {
         log.error("trip monitor lock store unavailable tripId={}", tripId, ex);
         throw new ApiException(
@@ -78,29 +119,48 @@ public class TripMonitorGuard {
     }
   }
 
-  boolean tryAcquire(Long tripId, String owner) {
+  Long tryAcquire(Long tripId, String owner) {
     LocalDateTime expires = LocalDateTime.now().plusNanos(leaseMs * 1_000_000);
     jdbc.update(
-        "INSERT INTO trip_monitor_lock (trip_id, owner, expires_at) VALUES (?, ?, ?) "
+        "INSERT INTO trip_monitor_lock (trip_id, owner, fence, expires_at) VALUES (?, ?, 1, ?) "
             + "ON DUPLICATE KEY UPDATE "
+            + "fence = IF(expires_at < NOW(6), fence + 1, fence), "
             + "owner = IF(expires_at < NOW(6) OR owner = VALUES(owner), VALUES(owner), owner), "
             + "expires_at = IF(expires_at < NOW(6) OR owner = VALUES(owner), VALUES(expires_at), expires_at)",
         tripId,
         owner,
         expires);
-    String current =
-        jdbc.query(
-            "SELECT owner FROM trip_monitor_lock WHERE trip_id = ?",
-            rs -> rs.next() ? rs.getString(1) : null,
-            tripId);
-    return owner.equals(current);
+    return jdbc.query(
+        "SELECT fence FROM trip_monitor_lock WHERE trip_id = ? AND owner = ?",
+        rs -> rs.next() ? rs.getLong(1) : null,
+        tripId,
+        owner);
   }
 
-  private void release(Long tripId, String owner) {
+  private void renew(Hold hold) {
     try {
-      jdbc.update("DELETE FROM trip_monitor_lock WHERE trip_id = ? AND owner = ?", tripId, owner);
+      jdbc.update(
+          "UPDATE trip_monitor_lock SET expires_at = ? WHERE trip_id = ? AND owner = ? AND fence = ?",
+          LocalDateTime.now().plusNanos(leaseMs * 1_000_000),
+          hold.tripId,
+          hold.owner,
+          hold.fence);
+    } catch (DataAccessException ex) {
+      log.error("failed to renew trip monitor lock tripId={}", hold.tripId, ex);
+    }
+  }
+
+  private void release(Long tripId, String owner, long fence) {
+    try {
+      jdbc.update(
+          "DELETE FROM trip_monitor_lock WHERE trip_id = ? AND owner = ? AND fence = ?",
+          tripId,
+          owner,
+          fence);
     } catch (DataAccessException ex) {
       log.error("failed to release trip monitor lock tripId={}", tripId, ex);
     }
   }
+
+  private record Hold(Long tripId, String owner, long fence) {}
 }

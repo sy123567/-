@@ -94,6 +94,7 @@ ALTER TABLE user_notification ADD CONSTRAINT FKa25xhcq0di9nbl0d4nsb47frl FOREIGN
 CREATE TABLE trip_monitor_lock (
   trip_id BIGINT NOT NULL,
   owner VARCHAR(64) NOT NULL,
+  fence BIGINT NOT NULL,
   expires_at DATETIME(6) NOT NULL,
   PRIMARY KEY (trip_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

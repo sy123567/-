@@ -60,7 +60,7 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: trip
       RABBITMQ_PASSWORD: trip
-      JWT_SECRET: ${JWT_SECRET:-replace-this-with-a-long-random-secret-value}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     ports:
       - "8080:8080"
     healthcheck:

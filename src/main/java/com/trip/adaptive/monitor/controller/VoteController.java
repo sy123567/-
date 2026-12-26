@@ -70,7 +70,7 @@ public class VoteController {
         idemKey,
         r.memberId() + "|" + r.choice() + "|" + r.comment(),
         PlanVote.class,
-        () -> s.vote(id, r.memberId(), r.choice(), r.comment()));
+        () -> s.vote(id, r.memberId(), user.getId(), r.choice(), r.comment()));
   }
 
   @GetMapping("/{id}/votes")

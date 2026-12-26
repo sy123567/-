@@ -95,8 +95,39 @@ class TripMonitorGuardTest {
   @Test
   void expiredLeaseCanBeTakenOver() {
     jdbc.update(
-        "INSERT INTO trip_monitor_lock (trip_id, owner, expires_at) VALUES (55, 'stale', DATE_SUB(NOW(6), INTERVAL 1 MINUTE))");
+        "INSERT INTO trip_monitor_lock (trip_id, owner, fence, expires_at) VALUES (55, 'stale', 1, DATE_SUB(NOW(6), INTERVAL 1 MINUTE))");
     String result = guard.runExclusively(55L, () -> "ok");
     assertThat(result).isEqualTo("ok");
+  }
+
+  @Test
+  void staleHolderCannotWriteAfterLockIsTakenOver() throws Exception {
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch stolen = new CountDownLatch(1);
+    CountDownLatch checked = new CountDownLatch(1);
+    Thread holder =
+        new Thread(
+            () ->
+                guard.runExclusively(
+                    77L,
+                    () -> {
+                      held.countDown();
+                      try {
+                        assertThat(stolen.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                      } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                      }
+                      assertThatThrownBy(guard::assertHeld).isInstanceOf(ApiException.class);
+                      checked.countDown();
+                    }));
+    holder.start();
+    assertThat(held.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    jdbc.update(
+        "UPDATE trip_monitor_lock SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE trip_id = 77");
+    String taken = guard.runExclusively(77L, () -> "taken");
+    assertThat(taken).isEqualTo("taken");
+    stolen.countDown();
+    assertThat(checked.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    holder.join();
   }
 }

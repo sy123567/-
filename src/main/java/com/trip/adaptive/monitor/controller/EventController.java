@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +16,6 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.trip.adaptive.domain.ExternalEvent;
 import com.trip.adaptive.domain.User;
-import com.trip.adaptive.monitor.queue.EventIngestPublisher;
 import com.trip.adaptive.monitor.service.EventIngestionService;
 import com.trip.adaptive.monitor.service.TripMonitorGuard;
 import com.trip.adaptive.service.IdempotencyService;
@@ -29,24 +27,21 @@ public class EventController {
   private final EventIngestionService s;
   private final TripService trips;
   private final TripMonitorGuard guard;
-  private final EventIngestPublisher publisher;
   private final IdempotencyService idempotency;
 
   public EventController(
       EventIngestionService s,
       TripService trips,
       TripMonitorGuard guard,
-      EventIngestPublisher publisher,
       IdempotencyService idempotency) {
     this.s = s;
     this.trips = trips;
     this.guard = guard;
-    this.publisher = publisher;
     this.idempotency = idempotency;
   }
 
   @PostMapping("/events")
-  public ResponseEntity<ExternalEvent> ingest(
+  public ExternalEvent ingest(
       @RequestBody ExternalEvent e,
       @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
       Authentication authentication) {
@@ -55,18 +50,13 @@ public class EventController {
     }
     User user = currentUser(authentication);
     trips.requireMember(e.getTripId(), user);
-    ExternalEvent accepted =
-        idempotency.execute(
-            user.getId(),
-            "POST /api/events",
-            idemKey,
-            e.getTripId() + "|" + e.getSource() + "|" + e.getPlaceName() + "|" + e.getStartTime(),
-            ExternalEvent.class,
-            () -> {
-              publisher.publishExternal(e);
-              return e;
-            });
-    return ResponseEntity.accepted().body(accepted);
+    return idempotency.execute(
+        user.getId(),
+        "POST /api/events",
+        idemKey,
+        e.getTripId() + "|" + e.getSource() + "|" + e.getPlaceName() + "|" + e.getStartTime(),
+        ExternalEvent.class,
+        () -> s.ingest(e));
   }
 
   @GetMapping("/events")

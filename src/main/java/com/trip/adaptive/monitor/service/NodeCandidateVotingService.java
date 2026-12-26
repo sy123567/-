@@ -65,8 +65,36 @@ public class NodeCandidateVotingService {
             .findByIdForUpdate(changeId)
             .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     requireOpen(change);
+    return vote(changeId, memberId, null, choice, placeName, lat, lng, comment);
+  }
+
+  @Transactional
+  public NodeVoteTally vote(
+      Long changeId,
+      Long memberId,
+      Long userId,
+      Enums.NodeVoteChoice choice,
+      String placeName,
+      Double lat,
+      Double lng,
+      String comment) {
+    NodeChange change =
+        changes
+            .findByIdForUpdate(changeId)
+            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
+    requireOpen(change);
     GroupMember member =
         members.findById(memberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
+    if (userId != null && (member.getUser() == null || !userId.equals(member.getUser().getId()))) {
+      throw new com.trip.adaptive.exception.ForbiddenException("只能以当前登录用户的成员身份投票");
+    }
+    if (member.getGroup() == null
+        || change.getPlan() == null
+        || change.getPlan().getTrip() == null
+        || change.getPlan().getTrip().getGroup() == null
+        || !member.getGroup().getId().equals(change.getPlan().getTrip().getGroup().getId())) {
+      throw new BusinessException("该成员不属于此方案所在行程");
+    }
     NodeCandidateVote vote =
         votes.findByNodeChangeIdAndMemberId(changeId, memberId).orElseGet(NodeCandidateVote::new);
     vote.setNodeChange(change);

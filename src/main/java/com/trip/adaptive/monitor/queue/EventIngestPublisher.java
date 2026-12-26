@@ -1,6 +1,5 @@
 package com.trip.adaptive.monitor.queue;
 
-import java.time.LocalDateTime;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -15,21 +14,19 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.trip.adaptive.domain.ExternalEvent;
 import com.trip.adaptive.domain.OutboxMessage;
-import com.trip.adaptive.domain.OutboxMessage.Status;
-import com.trip.adaptive.repository.OutboxMessageRepository;
 
 @Component
 public class EventIngestPublisher {
   private static final Logger log = LoggerFactory.getLogger(EventIngestPublisher.class);
 
   private final RabbitTemplate rabbitTemplate;
-  private final OutboxMessageRepository outbox;
+  private final OutboxStore outboxStore;
   private final ObjectMapper objectMapper;
 
   public EventIngestPublisher(
-      RabbitTemplate rabbitTemplate, OutboxMessageRepository outbox, ObjectMapper objectMapper) {
+      RabbitTemplate rabbitTemplate, OutboxStore outboxStore, ObjectMapper objectMapper) {
     this.rabbitTemplate = rabbitTemplate;
-    this.outbox = outbox;
+    this.outboxStore = outboxStore;
     this.objectMapper = objectMapper;
   }
 
@@ -42,25 +39,13 @@ public class EventIngestPublisher {
   }
 
   public void send(String routingKey, EventIngestMessage payload) {
-    OutboxMessage row = new OutboxMessage();
-    row.setExchangeName(EventQueueNames.EXCHANGE);
-    row.setRoutingKey(routingKey);
-    row.setPayload(toJson(payload));
-    row.setStatus(Status.PENDING);
-    row.setAttemptCount(0);
-    row.setNextAttemptAt(LocalDateTime.now());
-    row.setCreatedAt(LocalDateTime.now());
-    row.setUpdatedAt(LocalDateTime.now());
-    OutboxMessage saved = outbox.save(row);
+    OutboxMessage saved = outboxStore.insertPending(routingKey, toJson(payload));
     try {
       sendRaw(routingKey, payload);
-      saved.setStatus(Status.SENT);
-      saved.setUpdatedAt(LocalDateTime.now());
-      outbox.save(saved);
+      outboxStore.markSent(saved.getId());
     } catch (RuntimeException ex) {
       log.warn(
           "outbox {} first publish failed, relay will retry: {}", saved.getId(), ex.getMessage());
-      throw ex;
     }
   }
 

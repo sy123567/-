@@ -37,6 +37,7 @@ public class VotingService {
   private final NotificationService notification;
   private final RouteRecalculationService routing;
   private final ImpactMatchingService impactMatching;
+  private final TripMonitorGuard guard;
 
   public VotingService(
       AlternativePlanRepository p,
@@ -46,7 +47,8 @@ public class VotingService {
       ChangeLogRepository l,
       NotificationService n,
       RouteRecalculationService routing,
-      ImpactMatchingService impactMatching) {
+      ImpactMatchingService impactMatching,
+      TripMonitorGuard guard) {
     plans = p;
     members = m;
     votes = v;
@@ -55,6 +57,7 @@ public class VotingService {
     notification = n;
     this.routing = routing;
     this.impactMatching = impactMatching;
+    this.guard = guard;
   }
 
   @Transactional
@@ -82,12 +85,28 @@ public class VotingService {
 
   @Transactional
   public PlanVote vote(Long pid, Long mid, Enums.VoteChoice choice, String comment) {
+    return vote(pid, mid, null, choice, comment);
+  }
+
+  @Transactional
+  public PlanVote vote(
+      Long pid, Long claimedMemberId, Long userId, Enums.VoteChoice choice, String comment) {
     AlternativePlan p = lock(pid);
     if (p.getStatus() != Enums.PlanStatus.VOTING) {
       throw new BusinessException("方案当前不在投票中");
     }
-    GroupMember m = members.findById(mid).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
-    PlanVote v = votes.findByPlanIdAndMemberId(pid, mid).orElseGet(PlanVote::new);
+    GroupMember m =
+        members.findById(claimedMemberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
+    if (userId != null && (m.getUser() == null || !userId.equals(m.getUser().getId()))) {
+      throw new com.trip.adaptive.exception.ForbiddenException("只能以当前登录用户的成员身份投票");
+    }
+    if (m.getGroup() == null
+        || p.getTrip() == null
+        || p.getTrip().getGroup() == null
+        || !m.getGroup().getId().equals(p.getTrip().getGroup().getId())) {
+      throw new BusinessException("该成员不属于此方案所在行程");
+    }
+    PlanVote v = votes.findByPlanIdAndMemberId(pid, claimedMemberId).orElseGet(PlanVote::new);
     v.setPlan(p);
     v.setMember(m);
     v.setChoice(choice);
@@ -101,6 +120,7 @@ public class VotingService {
 
   @Transactional
   public Trip tally(Long id) {
+    guard.assertHeld();
     AlternativePlan p = lock(id);
     if (p.getStatus() == Enums.PlanStatus.ACCEPTED) {
       return p.getTrip();
@@ -182,6 +202,7 @@ public class VotingService {
 
   @Transactional
   public Trip revert(Long id) {
+    guard.assertHeld();
     AlternativePlan p = lock(id);
     if (p.getStatus() != Enums.PlanStatus.ACCEPTED) {
       throw new BusinessException("只有已应用的方案才能回退");

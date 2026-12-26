@@ -32,6 +32,7 @@ public class EventIngestionService {
   private final RiskScoringService riskScoring;
   private final ImpactAssessmentRepository assessments;
   private final ReplanningService replanning;
+  private final TripMonitorGuard guard;
 
   @Value("${weather.forecast-window-days:3}")
   private int forecastWindowDays;
@@ -51,7 +52,8 @@ public class EventIngestionService {
       ImpactMatchingService i,
       RiskScoringService rs,
       ImpactAssessmentRepository a,
-      ReplanningService r) {
+      ReplanningService r,
+      TripMonitorGuard guard) {
     events = e;
     trips = t;
     weather = w;
@@ -60,6 +62,7 @@ public class EventIngestionService {
     riskScoring = rs;
     assessments = a;
     replanning = r;
+    this.guard = guard;
   }
 
   public ExternalEvent ingest(ExternalEvent e) {
@@ -100,6 +103,7 @@ public class EventIngestionService {
 
   @Transactional
   public List<ExternalEvent> ingestWeatherForTrip(Long tripId, boolean force) {
+    guard.assertHeld();
     Trip t = trips.get(tripId);
     List<ExternalEvent> out = generateWeather(t, force);
     runPipeline(tripId);
@@ -109,6 +113,7 @@ public class EventIngestionService {
   /** 接入城市路况/公告类事件（施工、交通管制、景区闭馆、大型活动），并跑影响/风险/重规划流程。 */
   @Transactional
   public List<ExternalEvent> ingestCityEventsForTrip(Long tripId, boolean force) {
+    guard.assertHeld();
     Trip t = trips.get(tripId);
     List<ExternalEvent> out = generateCityEvents(t, force);
     runPipeline(tripId);
@@ -118,6 +123,7 @@ public class EventIngestionService {
   /** 一次性接入天气 + 城市路况/公告事件，最后统一跑一遍影响匹配/风险评分/重规划。 */
   @Transactional
   public List<ExternalEvent> ingestAllForTrip(Long tripId, boolean force) {
+    guard.assertHeld();
     Trip t = trips.get(tripId);
     List<ExternalEvent> out = new ArrayList<>();
     out.addAll(generateWeather(t, force));

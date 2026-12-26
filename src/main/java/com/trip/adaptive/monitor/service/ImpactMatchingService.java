@@ -26,20 +26,24 @@ public class ImpactMatchingService {
   private final ExternalEventRepository events;
   private final ImpactAssessmentRepository assessments;
   private final ItineraryNodeRepository nodes;
+  private final TripMonitorGuard guard;
 
   public ImpactMatchingService(
       TripRepository t,
       ExternalEventRepository e,
       ImpactAssessmentRepository a,
-      ItineraryNodeRepository n) {
+      ItineraryNodeRepository n,
+      TripMonitorGuard guard) {
     trips = t;
     events = e;
     assessments = a;
     nodes = n;
+    this.guard = guard;
   }
 
   @Transactional
   public List<ImpactAssessment> assessTrip(Long id) {
+    guard.assertHeld();
     Trip t = trips.findById(id).orElseThrow(() -> new ResourceNotFoundException("行程不存在"));
     purgeStaleMonitorEvents(t);
     assessments.deleteAll(assessments.findByTripId(id));

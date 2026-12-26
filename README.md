@@ -35,6 +35,8 @@ export DB_HOST=localhost DB_USER=trip DB_PASSWORD=trip
 export JWT_SECRET='replace-with-at-least-32-random-bytes-secret'
 ./mvnw spring-boot:run
 ```
+
+`JWT_SECRET` 必须显式提供，长度至少 32 字节。未设置时应用和 `docker compose` 都会拒绝启动，不会使用内置默认密钥。已有 `ddl-auto: update` 库升级时，Flyway 会 baseline 到 V1，再执行 V2 补齐 version 列、幂等表、outbox、锁表和事件唯一索引。
 前端：
 ```bash
 cd frontend

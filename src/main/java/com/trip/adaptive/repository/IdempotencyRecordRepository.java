@@ -20,4 +20,8 @@ public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRe
       @Param("userId") Long userId,
       @Param("endpoint") String endpoint,
       @Param("idemKey") String idemKey);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select r from IdempotencyRecord r where r.id = :id")
+  Optional<IdempotencyRecord> findByIdForUpdate(@Param("id") Long id);
 }

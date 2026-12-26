@@ -3,11 +3,14 @@ package com.trip.adaptive;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.trip.adaptive.domain.User;
 import com.trip.adaptive.exception.ApiException;
@@ -18,6 +21,7 @@ import com.trip.adaptive.service.IdempotencyService;
 class IdempotencyServiceTest {
   @Autowired IdempotencyService idempotency;
   @Autowired UserRepository users;
+  @Autowired JdbcTemplate jdbc;
 
   @Test
   void sameKeyReplaysCompletedResult() {
@@ -64,12 +68,17 @@ class IdempotencyServiceTest {
   }
 
   @Test
-  void expiredLeaseCanBeTakenOverAndLateOwnerCannotOverwrite() throws Exception {
+  void takeoverWinsAndLateOwnerCannotOverwriteCompletedResult() throws Exception {
     User user =
         users.save(new User("idem3", "idem3-" + System.nanoTime() + "@example.com", "hash", null));
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch releaseLate = new CountDownLatch(1);
+    AtomicReference<String> lateOutcome = new AtomicReference<>();
+    String lateEmail = "late-" + System.nanoTime() + "@example.com";
     Thread slow =
         new Thread(
-            () ->
+            () -> {
+              try {
                 idempotency.execute(
                     user.getId(),
                     "POST /demo",
@@ -77,20 +86,43 @@ class IdempotencyServiceTest {
                     "body",
                     String.class,
                     () -> {
+                      entered.countDown();
                       try {
-                        Thread.sleep(2500);
+                        releaseLate.await();
                       } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                       }
+                      users.save(new User("late", lateEmail, "hash", null));
                       return "late";
-                    }));
+                    });
+                lateOutcome.set("completed");
+              } catch (RuntimeException ex) {
+                lateOutcome.set("rejected");
+              }
+            });
     slow.start();
-    Thread.sleep(2200);
+    assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    jdbc.update(
+        "UPDATE idempotency_record SET lease_until = DATE_SUB(NOW(6), INTERVAL 1 SECOND)"
+            + " WHERE user_id = ? AND idem_key = 'key-3'",
+        user.getId());
     String taken =
         idempotency.execute(
-            user.getId(), "POST /demo", "key-3", "body", String.class, () -> "takeover");
+            user.getId(),
+            "POST /demo",
+            "key-3",
+            "body",
+            String.class,
+            () -> {
+              users.save(
+                  new User("takeover", "take-" + System.nanoTime() + "@example.com", "hash", null));
+              return "takeover";
+            });
+    releaseLate.countDown();
     slow.join();
     assertThat(taken).isEqualTo("takeover");
+    assertThat(lateOutcome.get()).isEqualTo("rejected");
+    assertThat(users.findByEmail(lateEmail)).isEmpty();
     String replay =
         idempotency.execute(
             user.getId(), "POST /demo", "key-3", "body", String.class, () -> "again");

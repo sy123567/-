@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.exception.BusinessException;
+import com.trip.adaptive.exception.ForbiddenException;
 import com.trip.adaptive.monitor.service.VotingService;
 import com.trip.adaptive.repository.AlternativePlanRepository;
 import com.trip.adaptive.support.TripFixture;
@@ -22,6 +23,21 @@ class PlanStateMachineTest {
   @Autowired TripFixture fixture;
   @Autowired VotingService voting;
   @Autowired AlternativePlanRepository plans;
+
+  @Test
+  void cannotVoteAsAnotherMember() {
+    Scene scene = fixture.votingScene();
+    voting.start(scene.plan().getId());
+    assertThatThrownBy(
+            () ->
+                voting.vote(
+                    scene.plan().getId(),
+                    scene.peerMember().getId(),
+                    scene.owner().getId(),
+                    Enums.VoteChoice.APPROVE,
+                    null))
+        .isInstanceOf(ForbiddenException.class);
+  }
 
   @Test
   void cannotVoteBeforeVotingStarts() {
