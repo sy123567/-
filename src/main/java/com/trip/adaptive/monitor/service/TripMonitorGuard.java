@@ -15,18 +15,21 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.trip.adaptive.exception.ApiException;
 
 /**
  * 同一行程的监测流水线跨实例互斥。锁落在数据库租约表上，获取失败或超时直接拒绝请求，不会退回单机锁。
  *
- * <p>持锁期间续租；写库前用 owner + fence 校验，租约被抢走后旧持有者不能继续写。
+ * <p>监测写库必须带着持锁上下文。提交前在同一事务里对锁行 {@code FOR UPDATE}，核对 owner、fence 且租约未过期；失败则回滚业务写入。
  */
 @Component
 public class TripMonitorGuard {
   private static final Logger log = LoggerFactory.getLogger(TripMonitorGuard.class);
   private static final ThreadLocal<Hold> CURRENT = new ThreadLocal<>();
+  private static final ThreadLocal<Boolean> COMMIT_CHECK = new ThreadLocal<>();
 
   private final JdbcTemplate jdbc;
   private final long acquireTimeoutMs;
@@ -61,12 +64,11 @@ public class TripMonitorGuard {
             Math.max(200, leaseMs / 3),
             TimeUnit.MILLISECONDS);
     try {
-      T result = action.get();
-      assertHeld();
-      return result;
+      return action.get();
     } finally {
       renewal.cancel(false);
       CURRENT.remove();
+      COMMIT_CHECK.remove();
       release(tripId, owner, fence);
     }
   }
@@ -82,16 +84,44 @@ public class TripMonitorGuard {
 
   public void assertHeld() {
     Hold hold = CURRENT.get();
-    if (hold == null) return;
-    Integer count =
-        jdbc.queryForObject(
-            "SELECT COUNT(*) FROM trip_monitor_lock WHERE trip_id = ? AND owner = ? AND fence = ?"
-                + " AND expires_at > NOW(6)",
-            Integer.class,
-            hold.tripId,
-            hold.owner,
-            hold.fence);
-    if (count == null || count == 0) {
+    if (hold == null) {
+      throw new ApiException(HttpStatus.CONFLICT, "LOCK_REQUIRED", "监测写入必须先持有行程锁");
+    }
+    verify(hold, false);
+    registerCommitCheck(hold);
+  }
+
+  private void registerCommitCheck(Hold hold) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      return;
+    }
+    if (Boolean.TRUE.equals(COMMIT_CHECK.get())) {
+      return;
+    }
+    COMMIT_CHECK.set(true);
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void beforeCommit(boolean readOnly) {
+            verify(hold, true);
+          }
+
+          @Override
+          public void afterCompletion(int status) {
+            COMMIT_CHECK.remove();
+          }
+        });
+  }
+
+  private void verify(Hold hold, boolean forUpdate) {
+    String sql =
+        "SELECT owner FROM trip_monitor_lock WHERE trip_id = ? AND owner = ? AND fence = ?"
+            + " AND expires_at > NOW(6)"
+            + (forUpdate ? " FOR UPDATE" : "");
+    String owner =
+        jdbc.query(
+            sql, rs -> rs.next() ? rs.getString(1) : null, hold.tripId, hold.owner, hold.fence);
+    if (owner == null) {
       throw new ApiException(HttpStatus.CONFLICT, "LOCK_LOST", "行程监测锁已失效，本次写入已放弃");
     }
   }

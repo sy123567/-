@@ -15,19 +15,23 @@ import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.domain.User;
 import com.trip.adaptive.monitor.service.NodeCandidateVotingService;
 import com.trip.adaptive.monitor.service.NodeCandidateVotingService.NodeVoteTally;
+import com.trip.adaptive.service.TripService;
 
 /** 节点级投票：成员共同决定某个受影响节点换到哪里。 */
 @RestController
 @RequestMapping("/api/plan-changes/{changeId}/node-votes")
 public class NodeVoteController {
   private final NodeCandidateVotingService s;
+  private final TripService trips;
 
-  public NodeVoteController(NodeCandidateVotingService s) {
+  public NodeVoteController(NodeCandidateVotingService s, TripService trips) {
     this.s = s;
+    this.trips = trips;
   }
 
   @GetMapping
-  public NodeVoteTally summary(@PathVariable Long changeId) {
+  public NodeVoteTally summary(@PathVariable Long changeId, Authentication authentication) {
+    trips.requireMember(s.tripIdOf(changeId), (User) authentication.getPrincipal());
     return s.summary(changeId);
   }
 
@@ -37,6 +41,7 @@ public class NodeVoteController {
       @Valid @RequestBody NodeVoteRequest r,
       Authentication authentication) {
     User user = (User) authentication.getPrincipal();
+    trips.requireMember(s.tripIdOf(changeId), user);
     return s.vote(
         changeId,
         r.memberId(),
@@ -50,7 +55,8 @@ public class NodeVoteController {
 
   /** 提前计票（例如群主想在全员投完前定案）。 */
   @PostMapping("/tally")
-  public NodeVoteTally tally(@PathVariable Long changeId) {
+  public NodeVoteTally tally(@PathVariable Long changeId, Authentication authentication) {
+    trips.requireMember(s.tripIdOf(changeId), (User) authentication.getPrincipal());
     return s.tally(changeId);
   }
 

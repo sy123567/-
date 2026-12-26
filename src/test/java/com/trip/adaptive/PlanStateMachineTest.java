@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.exception.BusinessException;
 import com.trip.adaptive.exception.ForbiddenException;
+import com.trip.adaptive.monitor.service.TripMonitorGuard;
 import com.trip.adaptive.monitor.service.VotingService;
 import com.trip.adaptive.repository.AlternativePlanRepository;
 import com.trip.adaptive.support.TripFixture;
@@ -23,6 +24,7 @@ class PlanStateMachineTest {
   @Autowired TripFixture fixture;
   @Autowired VotingService voting;
   @Autowired AlternativePlanRepository plans;
+  @Autowired TripMonitorGuard guard;
 
   @Test
   void cannotVoteAsAnotherMember() {
@@ -58,8 +60,8 @@ class PlanStateMachineTest {
     voting.start(scene.plan().getId());
     voting.vote(scene.plan().getId(), scene.ownerMember().getId(), Enums.VoteChoice.APPROVE, null);
     voting.vote(scene.plan().getId(), scene.peerMember().getId(), Enums.VoteChoice.APPROVE, null);
-    voting.tally(scene.plan().getId());
-    voting.tally(scene.plan().getId());
+    guard.runExclusively(scene.trip().getId(), () -> voting.tally(scene.plan().getId()));
+    guard.runExclusively(scene.trip().getId(), () -> voting.tally(scene.plan().getId()));
     assertThat(plans.findById(scene.plan().getId()).orElseThrow().getStatus())
         .isEqualTo(Enums.PlanStatus.ACCEPTED);
   }
@@ -67,7 +69,10 @@ class PlanStateMachineTest {
   @Test
   void revertRequiresAcceptedPlan() {
     Scene scene = fixture.votingScene();
-    assertThatThrownBy(() -> voting.revert(scene.plan().getId()))
+    assertThatThrownBy(
+            () ->
+                guard.runExclusively(
+                    scene.trip().getId(), () -> voting.revert(scene.plan().getId())))
         .isInstanceOf(BusinessException.class);
   }
 
@@ -84,7 +89,7 @@ class PlanStateMachineTest {
         () -> {
           try {
             start.await();
-            voting.tally(scene.plan().getId());
+            guard.runExclusively(scene.trip().getId(), () -> voting.tally(scene.plan().getId()));
           } catch (Exception ex) {
             failures.incrementAndGet();
           } finally {

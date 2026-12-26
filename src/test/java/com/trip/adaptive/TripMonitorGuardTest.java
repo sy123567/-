@@ -101,6 +101,11 @@ class TripMonitorGuardTest {
   }
 
   @Test
+  void monitorWriteWithoutLockContextIsRejected() {
+    assertThatThrownBy(guard::assertHeld).isInstanceOf(ApiException.class);
+  }
+
+  @Test
   void staleHolderCannotWriteAfterLockIsTakenOver() throws Exception {
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch stolen = new CountDownLatch(1);

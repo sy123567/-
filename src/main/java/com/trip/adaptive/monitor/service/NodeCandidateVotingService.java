@@ -55,23 +55,6 @@ public class NodeCandidateVotingService {
   public NodeVoteTally vote(
       Long changeId,
       Long memberId,
-      Enums.NodeVoteChoice choice,
-      String placeName,
-      Double lat,
-      Double lng,
-      String comment) {
-    NodeChange change =
-        changes
-            .findByIdForUpdate(changeId)
-            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
-    requireOpen(change);
-    return vote(changeId, memberId, null, choice, placeName, lat, lng, comment);
-  }
-
-  @Transactional
-  public NodeVoteTally vote(
-      Long changeId,
-      Long memberId,
       Long userId,
       Enums.NodeVoteChoice choice,
       String placeName,
@@ -85,7 +68,7 @@ public class NodeCandidateVotingService {
     requireOpen(change);
     GroupMember member =
         members.findById(memberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
-    if (userId != null && (member.getUser() == null || !userId.equals(member.getUser().getId()))) {
+    if (userId == null || member.getUser() == null || !userId.equals(member.getUser().getId())) {
       throw new com.trip.adaptive.exception.ForbiddenException("只能以当前登录用户的成员身份投票");
     }
     if (member.getGroup() == null
@@ -115,6 +98,11 @@ public class NodeCandidateVotingService {
     votes.save(vote);
     notifications.trip(change.getPlan().getTrip().getId(), "node-vote", changeId);
     return tally(changeId);
+  }
+
+  @Transactional(readOnly = true)
+  public Long tripIdOf(Long changeId) {
+    return change(changeId).getPlan().getTrip().getId();
   }
 
   /** 计票，并在达到法定人数且有唯一领先项时把结果写回节点变更。 */
