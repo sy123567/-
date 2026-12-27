@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.domain.GroupMember;
@@ -113,12 +114,23 @@ public class GroupService {
     if (members.findByGroupIdAndUserId(group.getId(), currentUser.getId()).isPresent()) {
       throw new BusinessException("你已经是该小组成员");
     }
-    members.save(new GroupMember(group, currentUser, Enums.MemberRole.MEMBER));
+    try {
+      members.saveAndFlush(new GroupMember(group, currentUser, Enums.MemberRole.MEMBER));
+    } catch (DataIntegrityViolationException ex) {
+      throw new BusinessException("你已经是该小组成员");
+    }
     return group;
   }
 
   public TravelGroup get(Long id) {
     return groups.findById(id).orElseThrow(() -> new ResourceNotFoundException("群组不存在: " + id));
+  }
+
+  /** 读取群组前统一校验当前用户属于该群组。 */
+  public TravelGroup requireMember(Long groupId, User operator) {
+    TravelGroup group = get(groupId);
+    operatorMember(groupId, operator);
+    return group;
   }
 
   public List<TravelGroup> forUser(Long userId) {
@@ -129,19 +141,36 @@ public class GroupService {
     return members.findByGroupId(id);
   }
 
-  public GroupMember addMember(Long gid, Long uid) {
+  @Transactional
+  public GroupMember addMember(Long gid, Long uid, User operator) {
+    TravelGroup group = get(gid);
+    if (operatorMember(gid, operator).getRole() != Enums.MemberRole.OWNER) {
+      throw new BusinessException("只有群主可以添加成员");
+    }
+    if (members.findByGroupIdAndUserId(gid, uid).isPresent()) {
+      throw new BusinessException("该用户已经是群组成员");
+    }
     GroupMember m =
         new GroupMember(
-            get(gid),
+            group,
             users.findById(uid).orElseThrow(() -> new ResourceNotFoundException("用户不存在")),
             Enums.MemberRole.MEMBER);
-    return members.save(m);
+    try {
+      return members.saveAndFlush(m);
+    } catch (DataIntegrityViolationException ex) {
+      throw new BusinessException("该用户已经是群组成员");
+    }
   }
 
   @Transactional
-  public MemberConstraint setConstraint(Long memberId, MemberConstraint c) {
+  public MemberConstraint setConstraint(Long memberId, MemberConstraint c, User operator) {
     GroupMember m =
         members.findById(memberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
+    GroupMember operatorMember = operatorMember(m.getGroup().getId(), operator);
+    boolean self = m.getUser() != null && m.getUser().getId().equals(operator.getId());
+    if (!self && operatorMember.getRole() != Enums.MemberRole.OWNER) {
+      throw new BusinessException("只能修改自己的成员约束或由群主代为修改");
+    }
     c.setMember(m);
     return constraints.save(c);
   }

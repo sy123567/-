@@ -80,6 +80,15 @@ public class ImpactMatchingService {
     return out;
   }
 
+  /** 页面查询只读已有评估，避免 GET 请求触发删除、重算和节点状态写入。 */
+  @Transactional(readOnly = true)
+  public List<ImpactAssessment> currentAssessments(Long id) {
+    if (!trips.existsById(id)) {
+      throw new ResourceNotFoundException("行程不存在");
+    }
+    return assessments.findByTripId(id);
+  }
+
   /**
    * 清理不再属于任何当前节点的监测事件。
    *

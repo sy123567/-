@@ -58,13 +58,13 @@ public class ImpactController {
   @GetMapping("/{id}/impacts")
   public Object impacts(@PathVariable Long id, Authentication authentication) {
     trips.requireMember(id, currentUser(authentication));
-    return guard.runExclusively(id, () -> matching.assessTrip(id));
+    return matching.currentAssessments(id);
   }
 
   @GetMapping("/{id}/risk")
   public Object risk(@PathVariable Long id, Authentication authentication) {
     trips.requireMember(id, currentUser(authentication));
-    return risk.scoreTrip(id);
+    return risk.scoreTripReadOnly(id);
   }
 
   private User currentUser(Authentication authentication) {

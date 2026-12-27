@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,16 +63,18 @@ public class ChatService {
         users.findById(otherUserId).orElseThrow(() -> new ResourceNotFoundException("用户不存在"));
     Long aId = Math.min(me.getId(), other.getId());
     Long bId = Math.max(me.getId(), other.getId());
-    return conversations
-        .findByTypeAndUserAIdAndUserBId(Enums.ConversationType.DIRECT, aId, bId)
-        .orElseGet(
-            () -> {
-              Conversation c = new Conversation();
-              c.setType(Enums.ConversationType.DIRECT);
-              c.setUserA(aId.equals(me.getId()) ? me : other);
-              c.setUserB(aId.equals(me.getId()) ? other : me);
-              return conversations.save(c);
-            });
+    Optional<Conversation> existing =
+        conversations.findByTypeAndUserAIdAndUserBId(Enums.ConversationType.DIRECT, aId, bId);
+    if (existing.isPresent()) return existing.get();
+    Conversation c = new Conversation();
+    c.setType(Enums.ConversationType.DIRECT);
+    c.setUserA(aId.equals(me.getId()) ? me : other);
+    c.setUserB(aId.equals(me.getId()) ? other : me);
+    try {
+      return conversations.saveAndFlush(c);
+    } catch (DataIntegrityViolationException ex) {
+      throw new BusinessException("私聊会话正在被创建，请重试");
+    }
   }
 
   /** 获取或创建某个小组的群聊会话，仅小组成员可访问。 */
@@ -80,15 +83,17 @@ public class ChatService {
     TravelGroup group =
         groups.findById(groupId).orElseThrow(() -> new ResourceNotFoundException("群组不存在"));
     requireGroupMember(groupId, me);
-    return conversations
-        .findByTypeAndGroupId(Enums.ConversationType.GROUP, groupId)
-        .orElseGet(
-            () -> {
-              Conversation c = new Conversation();
-              c.setType(Enums.ConversationType.GROUP);
-              c.setGroup(group);
-              return conversations.save(c);
-            });
+    Optional<Conversation> existing =
+        conversations.findByTypeAndGroupId(Enums.ConversationType.GROUP, groupId);
+    if (existing.isPresent()) return existing.get();
+    Conversation c = new Conversation();
+    c.setType(Enums.ConversationType.GROUP);
+    c.setGroup(group);
+    try {
+      return conversations.saveAndFlush(c);
+    } catch (DataIntegrityViolationException ex) {
+      throw new BusinessException("群聊会话正在被创建，请重试");
+    }
   }
 
   /** 当前用户可见的全部会话（私聊 + 所在小组群聊），按最近消息倒序。 */

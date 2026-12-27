@@ -16,18 +16,22 @@ import com.trip.adaptive.repository.TripRepository;
 public class DiscussionService {
   private final DiscussionPostRepository repo;
   private final TripRepository trips;
+  private final TripService access;
 
-  public DiscussionService(DiscussionPostRepository r, TripRepository t) {
+  public DiscussionService(DiscussionPostRepository r, TripRepository t, TripService access) {
     repo = r;
     trips = t;
+    this.access = access;
   }
 
-  public List<DiscussionPost> list(Long tripId) {
+  public List<DiscussionPost> list(Long tripId, User viewer) {
+    access.requireMember(tripId, viewer);
     return repo.findByTripIdOrderByCreatedAtDesc(tripId);
   }
 
   @Transactional
   public DiscussionPost create(Long tripId, User author, String body) {
+    access.requireMember(tripId, author);
     Trip trip = trips.findById(tripId).orElseThrow(() -> new ResourceNotFoundException("行程不存在"));
     return repo.save(new DiscussionPost(trip, author, body.trim()));
   }

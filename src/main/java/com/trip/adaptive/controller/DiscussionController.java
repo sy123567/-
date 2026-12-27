@@ -26,8 +26,8 @@ public class DiscussionController {
 
   @GetMapping("/trips/{id}/discussions")
   public List<PostView> list(@PathVariable Long id, Authentication authentication) {
-    Long me = currentUser(authentication).getId();
-    return s.list(id).stream().map(p -> view(p, me)).toList();
+    User me = currentUser(authentication);
+    return s.list(id, me).stream().map(p -> view(p, me.getId())).toList();
   }
 
   @PostMapping("/trips/{id}/discussions")

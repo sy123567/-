@@ -16,19 +16,23 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.trip.adaptive.domain.TripExpense;
 import com.trip.adaptive.domain.User;
+import com.trip.adaptive.service.TripService;
 import com.trip.adaptive.service.TripExpenseService;
 
 @RestController
 @RequestMapping("/api/trips/{tripId}")
 public class ExpenseController {
   private final TripExpenseService s;
+  private final TripService trips;
 
-  public ExpenseController(TripExpenseService s) {
+  public ExpenseController(TripExpenseService s, TripService trips) {
     this.s = s;
+    this.trips = trips;
   }
 
   @GetMapping("/expenses")
-  public List<ExpenseView> list(@PathVariable Long tripId) {
+  public List<ExpenseView> list(@PathVariable Long tripId, Authentication authentication) {
+    trips.requireMember(tripId, (User) authentication.getPrincipal());
     return s.list(tripId).stream().map(ExpenseController::view).toList();
   }
 
@@ -39,11 +43,14 @@ public class ExpenseController {
       @RequestBody ExpenseRequest request,
       Authentication authentication) {
     User me = (User) authentication.getPrincipal();
+    trips.requireMember(tripId, me);
     return view(s.create(tripId, me, request.label(), request.category(), request.amount()));
   }
 
   @GetMapping("/settlement")
-  public TripExpenseService.Settlement settlement(@PathVariable Long tripId) {
+  public TripExpenseService.Settlement settlement(
+      @PathVariable Long tripId, Authentication authentication) {
+    trips.requireMember(tripId, (User) authentication.getPrincipal());
     return s.settle(tripId);
   }
 

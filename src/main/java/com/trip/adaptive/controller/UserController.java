@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +32,9 @@ public class UserController {
   }
 
   @PostMapping
-  public ResponseEntity<User> create(@Valid @RequestBody UserRequest r) {
+  public ResponseEntity<User> create(
+      @Valid @RequestBody UserRequest r, Authentication authentication) {
+    requireAdmin(authentication);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
             s.create(
@@ -39,18 +42,28 @@ public class UserController {
   }
 
   @GetMapping
-  public List<User> all() {
+  public List<User> all(Authentication authentication) {
+    requireAdmin(authentication);
     return s.all();
   }
 
   @GetMapping("/{id}")
-  public User get(@PathVariable Long id) {
+  public User get(@PathVariable Long id, Authentication authentication) {
+    requireAdmin(authentication);
     return s.get(id);
   }
 
   @DeleteMapping("/{id}")
-  public ResponseEntity<Void> delete(@PathVariable Long id) {
+  public ResponseEntity<Void> delete(@PathVariable Long id, Authentication authentication) {
+    requireAdmin(authentication);
     s.delete(id);
     return ResponseEntity.noContent().build();
+  }
+
+  private static void requireAdmin(Authentication authentication) {
+    User user = (User) authentication.getPrincipal();
+    if (!user.isAdmin()) {
+      throw new com.trip.adaptive.exception.ForbiddenException("只有管理员可以访问用户管理接口");
+    }
   }
 }
