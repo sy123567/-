@@ -83,6 +83,10 @@ public class IdempotencyService {
       throw new ApiException(
           HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED", "缺少 Idempotency-Key");
     }
+    if (idemKey.length() > 128) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_INVALID", "Idempotency-Key 过长");
+    }
     String hash = sha256(requestBody == null ? "" : requestBody);
     Claim claim = claim(userId, endpoint, idemKey, hash);
     if (claim.replay() != null) {

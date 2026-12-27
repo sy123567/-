@@ -8,20 +8,24 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.trip.adaptive.domain.DiscussionPost;
 import com.trip.adaptive.domain.User;
 import com.trip.adaptive.service.DiscussionService;
+import com.trip.adaptive.service.IdempotencyService;
 
 @RestController
 @RequestMapping("/api")
 public class DiscussionController {
   private final DiscussionService s;
+  private final IdempotencyService idempotency;
 
-  public DiscussionController(DiscussionService s) {
+  public DiscussionController(DiscussionService s, IdempotencyService idempotency) {
     this.s = s;
+    this.idempotency = idempotency;
   }
 
   @GetMapping("/trips/{id}/discussions")
@@ -32,15 +36,33 @@ public class DiscussionController {
 
   @PostMapping("/trips/{id}/discussions")
   public PostView create(
-      @PathVariable Long id, @RequestBody PostRequest request, Authentication authentication) {
+      @PathVariable Long id,
+      @RequestBody PostRequest request,
+      Authentication authentication,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
     User me = currentUser(authentication);
-    return view(s.create(id, me, request.body()), me.getId());
+    return idempotency.execute(
+        me.getId(),
+        "POST /api/trips/" + id + "/discussions",
+        idemKey,
+        request.toString(),
+        PostView.class,
+        () -> view(s.create(id, me, request.body()), me.getId()));
   }
 
   @PostMapping("/discussions/{postId}/like")
-  public PostView like(@PathVariable Long postId, Authentication authentication) {
+  public PostView like(
+      @PathVariable Long postId,
+      Authentication authentication,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
     User me = currentUser(authentication);
-    return view(s.toggleLike(postId, me), me.getId());
+    return idempotency.execute(
+        me.getId(),
+        "POST /api/discussions/" + postId + "/like",
+        idemKey,
+        String.valueOf(postId),
+        PostView.class,
+        () -> view(s.toggleLike(postId, me), me.getId()));
   }
 
   private static PostView view(DiscussionPost p, Long me) {
