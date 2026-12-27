@@ -53,7 +53,7 @@ public class VoteController {
         idemKey,
         String.valueOf(id),
         AlternativePlan.class,
-        () -> s.start(id));
+        () -> guard.runExclusively(tripId, () -> s.start(id)));
   }
 
   @PostMapping("/{id}/votes")
@@ -70,7 +70,9 @@ public class VoteController {
         idemKey,
         r.memberId() + "|" + r.choice() + "|" + r.comment(),
         PlanVote.class,
-        () -> s.vote(id, r.memberId(), user.getId(), r.choice(), r.comment()));
+        () -> guard.runExclusively(
+            s.tripIdOf(id),
+            () -> s.vote(id, r.memberId(), user.getId(), r.choice(), r.comment())));
   }
 
   @GetMapping("/{id}/votes")
