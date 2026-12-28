@@ -62,6 +62,12 @@ app:
     lease-ms: 15000
   idempotency:
     lease-ms: 2000
+  rate-limit:
+    ai:
+      enabled: false
+      window-ms: 60000
+      requests: 30
+      redis-fail-open: false
   websocket:
     redis-enabled: false
     redis-channel: trip:ws:test-events

@@ -85,6 +85,12 @@ app:
     lease-ms: ${TRIP_LOCK_LEASE_MS:120000}
   idempotency:
     lease-ms: ${IDEMPOTENCY_LEASE_MS:30000}
+  rate-limit:
+    ai:
+      enabled: ${APP_AI_RATE_LIMIT_ENABLED:true}
+      window-ms: ${APP_AI_RATE_LIMIT_WINDOW_MS:60000}
+      requests: ${APP_AI_RATE_LIMIT_REQUESTS:30}
+      redis-fail-open: ${APP_AI_RATE_LIMIT_REDIS_FAIL_OPEN:false}
   websocket:
     redis-enabled: ${APP_WEBSOCKET_REDIS_ENABLED:true}
     redis-channel: ${APP_WEBSOCKET_REDIS_CHANNEL:trip:ws:events}
