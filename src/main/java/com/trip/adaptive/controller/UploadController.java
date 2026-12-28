@@ -31,6 +31,8 @@ import com.trip.adaptive.exception.ResourceNotFoundException;
 @RequestMapping("/api/uploads")
 public class UploadController {
   private static final Set<String> ALLOWED = Set.of("jpg", "jpeg", "png", "webp", "gif");
+  private static final Set<String> ALLOWED_CONTENT_TYPES =
+      Set.of("image/jpeg", "image/png", "image/webp", "image/gif");
   private static final long MAX_BYTES = 5L * 1024 * 1024;
 
   @Value("${app.upload.dir:uploads}")
@@ -42,6 +44,10 @@ public class UploadController {
     if (file.getSize() > MAX_BYTES) throw new BusinessException("图片不能超过 5MB");
     String extension = extensionOf(file.getOriginalFilename());
     if (!ALLOWED.contains(extension)) throw new BusinessException("只支持 JPG / PNG / WEBP / GIF 图片");
+    String contentType = file.getContentType();
+    if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
+      throw new BusinessException("上传内容不是受支持的图片类型");
+    }
     Path directory = Paths.get(uploadDir).toAbsolutePath().normalize();
     Files.createDirectories(directory);
     String name = UUID.randomUUID().toString().replace("-", "") + "." + extension;

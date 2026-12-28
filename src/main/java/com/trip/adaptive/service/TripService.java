@@ -88,6 +88,13 @@ public class TripService {
     return trip;
   }
 
+  /** 群组级写接口统一从当前登录用户校验成员关系。 */
+  public void requireGroupMember(Long groupId, User user) {
+    if (!members.findByGroupIdAndUserId(groupId, user.getId()).isPresent()) {
+      throw new ResourceNotFoundException("群组不存在");
+    }
+  }
+
   public List<Trip> all() {
     return trips.findAll().stream().map(this::applyLifecycle).toList();
   }
@@ -100,7 +107,8 @@ public class TripService {
         .toList();
   }
 
-  public Trip create(Trip t, Long groupId) {
+  public Trip create(Trip t, Long groupId, User operator) {
+    requireGroupMember(groupId, operator);
     t.setGroup(groups.findById(groupId).orElseThrow(() -> new ResourceNotFoundException("群组不存在")));
     return trips.save(t);
   }
@@ -113,14 +121,16 @@ public class TripService {
     return nodes.findByTripIdOrderBySequenceOrderAsc(id);
   }
 
-  public ItineraryNode addNode(Long id, ItineraryNode n) {
-    Trip trip = get(id);
+  public ItineraryNode addNode(Long id, ItineraryNode n, User operator) {
+    Trip trip = requireMember(id, operator);
     if (n.getParentId() != null) nodeForTrip(id, n.getParentId());
     n.setTrip(trip);
     return nodes.save(n);
   }
 
-  public ItineraryNode updateNode(Long tripId, Long nodeId, ItineraryNode payload) {
+  public ItineraryNode updateNode(
+      Long tripId, Long nodeId, ItineraryNode payload, User operator) {
+    requireMember(tripId, operator);
     ItineraryNode node = nodeForTrip(tripId, nodeId);
     if (payload.getName() != null) node.setName(payload.getName());
     if (payload.getPlaceName() != null) node.setPlaceName(payload.getPlaceName());
@@ -135,7 +145,8 @@ public class TripService {
     return nodes.save(node);
   }
 
-  public void deleteNode(Long tripId, Long nodeId) {
+  public void deleteNode(Long tripId, Long nodeId, User operator) {
+    requireMember(tripId, operator);
     nodes.delete(nodeForTrip(tripId, nodeId));
   }
 

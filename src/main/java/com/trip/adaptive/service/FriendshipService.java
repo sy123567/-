@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.trip.adaptive.domain.Enums;
@@ -69,7 +70,11 @@ public class FriendshipService {
             });
 
     Friendship friendship = new Friendship(requester, addressee);
-    return friendships.save(friendship);
+    try {
+      return friendships.saveAndFlush(friendship);
+    } catch (DataIntegrityViolationException ex) {
+      throw new BusinessException("好友申请已发送，等待对方确认");
+    }
   }
 
   // M04-3 同意好友申请
@@ -77,7 +82,7 @@ public class FriendshipService {
   public Friendship acceptRequest(Long friendshipId, Long currentUserId) {
     Friendship friendship =
         friendships
-            .findById(friendshipId)
+            .findByIdForUpdate(friendshipId)
             .orElseThrow(() -> new ResourceNotFoundException("好友申请不存在"));
 
     if (!friendship.getAddressee().getId().equals(currentUserId)) {
@@ -97,7 +102,7 @@ public class FriendshipService {
   public Friendship rejectRequest(Long friendshipId, Long currentUserId) {
     Friendship friendship =
         friendships
-            .findById(friendshipId)
+            .findByIdForUpdate(friendshipId)
             .orElseThrow(() -> new ResourceNotFoundException("好友申请不存在"));
 
     if (!friendship.getAddressee().getId().equals(currentUserId)) {

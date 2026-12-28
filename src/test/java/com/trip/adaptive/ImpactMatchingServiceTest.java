@@ -35,7 +35,13 @@ class ImpactMatchingServiceTest {
     when(assessments.findByTripId(7L)).thenReturn(List.of());
     when(events.findByTripIdAndEndTimeAfter(eq(7L), any())).thenReturn(List.of());
 
-    new ImpactMatchingService(trips, events, assessments, nodes).assessTrip(7L);
+    new ImpactMatchingService(
+            trips,
+            events,
+            assessments,
+            nodes,
+            mock(com.trip.adaptive.monitor.service.TripMonitorGuard.class))
+        .assessTrip(7L);
 
     verify(events).findByTripIdAndEndTimeAfter(eq(7L), any());
     verify(events, never()).findByEndTimeAfter(any());

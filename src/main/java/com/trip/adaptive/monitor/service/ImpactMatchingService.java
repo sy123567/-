@@ -26,20 +26,24 @@ public class ImpactMatchingService {
   private final ExternalEventRepository events;
   private final ImpactAssessmentRepository assessments;
   private final ItineraryNodeRepository nodes;
+  private final TripMonitorGuard guard;
 
   public ImpactMatchingService(
       TripRepository t,
       ExternalEventRepository e,
       ImpactAssessmentRepository a,
-      ItineraryNodeRepository n) {
+      ItineraryNodeRepository n,
+      TripMonitorGuard guard) {
     trips = t;
     events = e;
     assessments = a;
     nodes = n;
+    this.guard = guard;
   }
 
   @Transactional
   public List<ImpactAssessment> assessTrip(Long id) {
+    guard.assertHeld();
     Trip t = trips.findById(id).orElseThrow(() -> new ResourceNotFoundException("行程不存在"));
     purgeStaleMonitorEvents(t);
     assessments.deleteAll(assessments.findByTripId(id));
@@ -74,6 +78,15 @@ public class ImpactMatchingService {
       }
     }
     return out;
+  }
+
+  /** 页面查询只读已有评估，避免 GET 请求触发删除、重算和节点状态写入。 */
+  @Transactional(readOnly = true)
+  public List<ImpactAssessment> currentAssessments(Long id) {
+    if (!trips.existsById(id)) {
+      throw new ResourceNotFoundException("行程不存在");
+    }
+    return assessments.findByTripId(id);
   }
 
   /**

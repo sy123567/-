@@ -55,15 +55,29 @@ public class NodeCandidateVotingService {
   public NodeVoteTally vote(
       Long changeId,
       Long memberId,
+      Long userId,
       Enums.NodeVoteChoice choice,
       String placeName,
       Double lat,
       Double lng,
       String comment) {
-    NodeChange change = change(changeId);
+    NodeChange change =
+        changes
+            .findByIdForUpdate(changeId)
+            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     requireOpen(change);
     GroupMember member =
         members.findById(memberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
+    if (userId == null || member.getUser() == null || !userId.equals(member.getUser().getId())) {
+      throw new com.trip.adaptive.exception.ForbiddenException("只能以当前登录用户的成员身份投票");
+    }
+    if (member.getGroup() == null
+        || change.getPlan() == null
+        || change.getPlan().getTrip() == null
+        || change.getPlan().getTrip().getGroup() == null
+        || !member.getGroup().getId().equals(change.getPlan().getTrip().getGroup().getId())) {
+      throw new BusinessException("该成员不属于此方案所在行程");
+    }
     NodeCandidateVote vote =
         votes.findByNodeChangeIdAndMemberId(changeId, memberId).orElseGet(NodeCandidateVote::new);
     vote.setNodeChange(change);
@@ -86,10 +100,18 @@ public class NodeCandidateVotingService {
     return tally(changeId);
   }
 
+  @Transactional(readOnly = true)
+  public Long tripIdOf(Long changeId) {
+    return change(changeId).getPlan().getTrip().getId();
+  }
+
   /** 计票，并在达到法定人数且有唯一领先项时把结果写回节点变更。 */
   @Transactional
   public NodeVoteTally tally(Long changeId) {
-    NodeChange change = change(changeId);
+    NodeChange change =
+        changes
+            .findByIdForUpdate(changeId)
+            .orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     NodeVoteTally result = compute(change, votes.findByNodeChangeIdOrderByVotedAtAsc(changeId));
     if (!result.decided() || result.options().isEmpty()) return result;
     OptionTally leading = result.options().get(0);

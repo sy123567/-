@@ -69,6 +69,7 @@ class NodeCandidateVotingServiceTest {
     change.setNewPlaceName("原方案的博物馆");
 
     when(changes.findById(11L)).thenReturn(Optional.of(change));
+    when(changes.findByIdForUpdate(11L)).thenReturn(Optional.of(change));
     when(votes.findByNodeChangeIdOrderByVotedAtAsc(11L)).thenReturn(stored);
     when(votes.save(any(NodeCandidateVote.class)))
         .thenAnswer(
@@ -103,15 +104,17 @@ class NodeCandidateVotingServiceTest {
     member(1L, "小林");
     assertThrows(
         BusinessException.class,
-        () -> service.vote(11L, 1L, Enums.NodeVoteChoice.CANDIDATE, "自己编的地方", 30.0, 120.0, "想去这里"));
+        () ->
+            service.vote(
+                11L, 1L, 1L, Enums.NodeVoteChoice.CANDIDATE, "自己编的地方", 30.0, 120.0, "想去这里"));
   }
 
   @Test
   void repeatedVoteFromSameMemberIsUpdatedNotDuplicated() {
     member(1L, "小林");
     member(2L, "阿元");
-    service.vote(11L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, "带老人");
-    service.vote(11L, 1L, Enums.NodeVoteChoice.ABSTAIN, null, null, null, "我都行");
+    service.vote(11L, 1L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, "带老人");
+    service.vote(11L, 1L, 1L, Enums.NodeVoteChoice.ABSTAIN, null, null, null, "我都行");
     assertEquals(1, stored.size());
     assertEquals(Enums.NodeVoteChoice.ABSTAIN, stored.get(0).getChoice());
     assertEquals("我都行", stored.get(0).getComment());
@@ -121,9 +124,9 @@ class NodeCandidateVotingServiceTest {
   void majorityCandidateIsAppliedToTheNodeChange() {
     member(1L, "小林");
     member(2L, "阿元");
-    service.vote(11L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, "室内更稳妥");
+    service.vote(11L, 1L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, "室内更稳妥");
     NodeVoteTally tally =
-        service.vote(11L, 2L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null);
+        service.vote(11L, 2L, 2L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null);
     assertTrue(tally.decided());
     assertEquals("城市博物馆", tally.appliedOption());
     verify(replanning).chooseReplacement(anyLong(), any(Candidate.class));
@@ -133,9 +136,9 @@ class NodeCandidateVotingServiceTest {
   void tieKeepsTheNodeUndecided() {
     member(1L, "小林");
     member(2L, "阿元");
-    service.vote(11L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null);
+    service.vote(11L, 1L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null);
     NodeVoteTally tally =
-        service.vote(11L, 2L, Enums.NodeVoteChoice.CANDIDATE, "美术馆", 31.207, 121.402, null);
+        service.vote(11L, 2L, 2L, Enums.NodeVoteChoice.CANDIDATE, "美术馆", 31.207, 121.402, null);
     assertTrue(tally.tie());
     assertFalse(tally.decided());
     verify(replanning, never()).chooseReplacement(anyLong(), any(Candidate.class));
@@ -146,12 +149,12 @@ class NodeCandidateVotingServiceTest {
     member(1L, "小林");
     member(2L, "阿元");
     NodeVoteTally first =
-        service.vote(11L, 1L, Enums.NodeVoteChoice.ABSTAIN, null, null, null, "不熟");
+        service.vote(11L, 1L, 1L, Enums.NodeVoteChoice.ABSTAIN, null, null, null, "不熟");
     assertEquals(1, first.abstainCount());
     assertTrue(first.options().isEmpty());
     assertFalse(first.decided());
     NodeVoteTally tally =
-        service.vote(11L, 2L, Enums.NodeVoteChoice.KEEP_PLAN, null, null, null, "先不换");
+        service.vote(11L, 2L, 2L, Enums.NodeVoteChoice.KEEP_PLAN, null, null, null, "先不换");
     assertTrue(tally.decided());
     assertEquals("维持方案原安排", tally.appliedOption());
     verify(replanning, never()).chooseReplacement(anyLong(), any(Candidate.class));
@@ -164,6 +167,7 @@ class NodeCandidateVotingServiceTest {
     assertThrows(
         BusinessException.class,
         () ->
-            service.vote(11L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null));
+            service.vote(
+                11L, 1L, 1L, Enums.NodeVoteChoice.CANDIDATE, "城市博物馆", 31.205, 121.405, null));
   }
 }

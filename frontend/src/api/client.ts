@@ -1,4 +1,5 @@
 import { getToken, type AuthUser } from "../auth";
+import { keyForMutation, mutationScope, settleMutation } from "./idempotency";
 import type {
   AdminStats,
   AlternativePlan,
@@ -220,10 +221,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const method = (init?.method ?? "GET").toUpperCase();
+  const mutating = method !== "GET" && method !== "HEAD";
+  const scope = mutating ? mutationScope(method, path, init?.body ?? null) : "";
+  if (mutating && !headers.has("Idempotency-Key")) {
+    headers.set("Idempotency-Key", keyForMutation(scope));
+  }
   let response: Response;
   try {
     response = await fetch(endpoint, { ...init, headers });
   } catch {
+    if (mutating) settleMutation(scope, "retryable");
     throw new ApiError(`无法连接后端服务：${apiBase}`, { endpoint, isNetworkError: true });
   }
   if (!response.ok) {
@@ -234,8 +242,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep the HTTP status message when the response is not JSON.
     }
+    if (mutating) {
+      const retryable = response.status >= 500 || response.status === 409;
+      settleMutation(scope, retryable ? "retryable" : "failed");
+    }
     throw new ApiError(message, { endpoint, status: response.status });
   }
+  if (mutating) settleMutation(scope, "success");
   if (response.status === 204) return undefined as T;
   try {
     return (await response.json()) as T;

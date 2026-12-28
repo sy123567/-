@@ -111,7 +111,7 @@ public class MapController {
       User user = (User) authentication.getPrincipal();
       String tripCity = tripCities.cityOf(trips.requireMember(tripId, user));
       return tripCity == null ? "" : tripCity;
-    } catch (Exception ignored) {
+    } catch (Exception ex) {
       return "";
     }
   }

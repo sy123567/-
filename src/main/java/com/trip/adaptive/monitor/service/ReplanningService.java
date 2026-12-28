@@ -52,6 +52,7 @@ public class ReplanningService {
   private final ReplacementCandidateService candidates;
   private final RouteRecalculationService routing;
   private final NodeCandidateStore candidateStore;
+  private final TripMonitorGuard guard;
 
   @Value("${weather.replan-buffer-minutes:30}")
   private int bufferMinutes;
@@ -68,7 +69,8 @@ public class ReplanningService {
       ExternalEventRepository e,
       ReplacementCandidateService candidates,
       RouteRecalculationService routing,
-      NodeCandidateStore candidateStore) {
+      NodeCandidateStore candidateStore,
+      TripMonitorGuard guard) {
     trips = t;
     impacts = i;
     plans = p;
@@ -78,10 +80,12 @@ public class ReplanningService {
     this.candidates = candidates;
     this.routing = routing;
     this.candidateStore = candidateStore;
+    this.guard = guard;
   }
 
   @Transactional
   public List<AlternativePlan> generate(Long id) {
+    guard.assertHeld();
     Trip t = trips.findById(id).orElseThrow(() -> new ResourceNotFoundException("行程不存在"));
     // 投票锁：已有方案在投票中时不重算，避免打断进行中的群体决策。
     if (!plans.findByTripIdAndArchivedFalseAndStatus(id, Enums.PlanStatus.VOTING).isEmpty()) {
@@ -184,6 +188,7 @@ public class ReplanningService {
    */
   @Transactional
   public NodeChange chooseReplacement(Long changeId, Candidate selection) {
+    guard.assertHeld();
     NodeChange change =
         changes.findById(changeId).orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
     AlternativePlan plan = change.getPlan();
@@ -505,6 +510,20 @@ public class ReplanningService {
 
   public AlternativePlan get(Long id) {
     return plans.findById(id).orElseThrow(() -> new ResourceNotFoundException("方案不存在"));
+  }
+
+  /** 用于控制器在读取或写入方案前执行行程成员校验。 */
+  @Transactional(readOnly = true)
+  public Long tripIdOfPlan(Long planId) {
+    return get(planId).getTrip().getId();
+  }
+
+  /** 用于控制器在读取或写入节点变更前执行行程成员校验。 */
+  @Transactional(readOnly = true)
+  public Long tripIdOfChange(Long changeId) {
+    NodeChange change =
+        changes.findById(changeId).orElseThrow(() -> new ResourceNotFoundException("节点变更不存在"));
+    return change.getPlan().getTrip().getId();
   }
 
   /** 单个受影响节点的一个候选动作及其代价估算。 */

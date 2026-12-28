@@ -15,6 +15,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.Version;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
@@ -50,6 +51,10 @@ public class AlternativePlan {
   // 第几轮监测生成：同一次监测产出的方案共用一个轮次号，界面按轮次整批展示。
   @Column(nullable = false)
   private int roundNo = 1;
+
+  @Version
+  @Column(nullable = false)
+  private long version;
 
   @OneToMany(mappedBy = "plan", cascade = CascadeType.ALL, orphanRemoval = true)
   private List<NodeChange> proposedNodeChanges = new ArrayList<>();
@@ -140,6 +145,10 @@ public class AlternativePlan {
 
   public void setArchived(boolean v) {
     archived = v;
+  }
+
+  public long getVersion() {
+    return version;
   }
 
   public int getRoundNo() {

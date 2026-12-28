@@ -4,13 +4,19 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.trip.adaptive.domain.Enums;
 import com.trip.adaptive.domain.Friendship;
+import jakarta.persistence.LockModeType;
 
 public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select f from Friendship f where f.id = :id")
+  Optional<Friendship> findByIdForUpdate(@Param("id") Long id);
 
   // 查找两个用户之间的好友关系（无论谁发起）
   Optional<Friendship> findByRequesterIdAndAddresseeId(Long requesterId, Long addresseeId);

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,14 +17,17 @@ import com.trip.adaptive.domain.GuideComment;
 import com.trip.adaptive.domain.TravelGuide;
 import com.trip.adaptive.domain.User;
 import com.trip.adaptive.service.TravelGuideService;
+import com.trip.adaptive.service.IdempotencyService;
 
 @RestController
 @RequestMapping("/api/guides")
 public class GuideController {
   private final TravelGuideService s;
+  private final IdempotencyService idempotency;
 
-  public GuideController(TravelGuideService s) {
+  public GuideController(TravelGuideService s, IdempotencyService idempotency) {
     this.s = s;
+    this.idempotency = idempotency;
   }
 
   @GetMapping
@@ -48,29 +52,58 @@ public class GuideController {
 
   @PostMapping("/{id}/comments")
   public CommentView addComment(
-      @PathVariable Long id, @RequestBody CommentRequest request, Authentication authentication) {
-    return view(s.addComment(id, currentUser(authentication), request.body()));
+      @PathVariable Long id,
+      @RequestBody CommentRequest request,
+      Authentication authentication,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
+    User me = currentUser(authentication);
+    return idempotency.execute(
+        me.getId(),
+        "POST /api/guides/" + id + "/comments",
+        idemKey,
+        request.toString(),
+        CommentView.class,
+        () -> view(s.addComment(id, me, request.body())));
   }
 
   @PostMapping("/{id}/save")
-  public TravelGuide toggleSave(@PathVariable Long id, Authentication authentication) {
-    return s.toggleSave(id, currentUser(authentication));
+  public TravelGuide toggleSave(
+      @PathVariable Long id,
+      Authentication authentication,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
+    User me = currentUser(authentication);
+    return idempotency.execute(
+        me.getId(),
+        "POST /api/guides/" + id + "/save",
+        idemKey,
+        String.valueOf(id),
+        TravelGuide.class,
+        () -> s.toggleSave(id, me));
   }
 
   @PostMapping
   public ResponseEntity<TravelGuide> publish(
-      @RequestBody PublishRequest request, Authentication authentication) {
+      @RequestBody PublishRequest request,
+      Authentication authentication,
+      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
     User me = (User) authentication.getPrincipal();
     return ResponseEntity.status(201)
         .body(
-            s.publishFromTrip(
-                me,
-                request.tripId(),
-                request.note(),
-                request.city(),
-                request.theme(),
-                request.cover(),
-                request.tags()));
+            idempotency.execute(
+                me.getId(),
+                "POST /api/guides",
+                idemKey,
+                request.toString(),
+                TravelGuide.class,
+                () ->
+                    s.publishFromTrip(
+                        me,
+                        request.tripId(),
+                        request.note(),
+                        request.city(),
+                        request.theme(),
+                        request.cover(),
+                        request.tags())));
   }
 
   private static CommentView view(GuideComment comment) {

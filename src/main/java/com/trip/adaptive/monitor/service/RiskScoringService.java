@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.trip.adaptive.domain.ImpactAssessment;
 import com.trip.adaptive.domain.ItineraryNode;
@@ -24,6 +25,16 @@ public class RiskScoringService {
   }
 
   public TripRiskResult scoreTrip(Long id) {
+    return calculate(id, true);
+  }
+
+  /** 查询风险时只在内存中计算，不让 GET 请求改写风险评估记录。 */
+  @Transactional(readOnly = true)
+  public TripRiskResult scoreTripReadOnly(Long id) {
+    return calculate(id, false);
+  }
+
+  private TripRiskResult calculate(Long id, boolean persist) {
     Trip t = trips.findById(id).orElseThrow(() -> new RuntimeException("Trip not found"));
     List<ImpactAssessment> a = repo.findByTripId(id);
     LocalDateTime now = LocalDateTime.now();
@@ -32,7 +43,7 @@ public class RiskScoringService {
       int base = x.getRiskScore();
       int score = Math.min(100, base + imminence(x, now));
       x.setRiskScore(score);
-      repo.save(x);
+      if (persist) repo.save(x);
       if (score > max) max = score;
     }
     int affected =

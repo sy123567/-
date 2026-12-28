@@ -37,6 +37,7 @@ public class VotingService {
   private final NotificationService notification;
   private final RouteRecalculationService routing;
   private final ImpactMatchingService impactMatching;
+  private final TripMonitorGuard guard;
 
   public VotingService(
       AlternativePlanRepository p,
@@ -46,7 +47,8 @@ public class VotingService {
       ChangeLogRepository l,
       NotificationService n,
       RouteRecalculationService routing,
-      ImpactMatchingService impactMatching) {
+      ImpactMatchingService impactMatching,
+      TripMonitorGuard guard) {
     plans = p;
     members = m;
     votes = v;
@@ -55,15 +57,21 @@ public class VotingService {
     notification = n;
     this.routing = routing;
     this.impactMatching = impactMatching;
+    this.guard = guard;
   }
 
   @Transactional
   public AlternativePlan start(Long id) {
-    AlternativePlan p = get(id);
+    AlternativePlan p = lock(id);
     if (p.isArchived()) {
       throw new BusinessException("该方案已被新一轮方案取代，无法再发起投票");
     }
-    // 同一行程同一时间只允许一个方案处于投票：选中方案置为 VOTING，其余保持/回退到 PROPOSED。
+    if (p.getStatus() == Enums.PlanStatus.VOTING) {
+      return p;
+    }
+    if (p.getStatus() != Enums.PlanStatus.PROPOSED) {
+      throw new BusinessException("只有待决策方案可以发起投票");
+    }
     plans
         .findByTripIdAndArchivedFalse(p.getTrip().getId())
         .forEach(
@@ -77,9 +85,28 @@ public class VotingService {
 
   @Transactional
   public PlanVote vote(Long pid, Long mid, Enums.VoteChoice choice, String comment) {
-    AlternativePlan p = get(pid);
-    GroupMember m = members.findById(mid).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
-    PlanVote v = votes.findByPlanIdAndMemberId(pid, mid).orElseGet(PlanVote::new);
+    return vote(pid, mid, null, choice, comment);
+  }
+
+  @Transactional
+  public PlanVote vote(
+      Long pid, Long claimedMemberId, Long userId, Enums.VoteChoice choice, String comment) {
+    AlternativePlan p = lock(pid);
+    if (p.getStatus() != Enums.PlanStatus.VOTING) {
+      throw new BusinessException("方案当前不在投票中");
+    }
+    GroupMember m =
+        members.findById(claimedMemberId).orElseThrow(() -> new ResourceNotFoundException("成员不存在"));
+    if (userId != null && (m.getUser() == null || !userId.equals(m.getUser().getId()))) {
+      throw new com.trip.adaptive.exception.ForbiddenException("只能以当前登录用户的成员身份投票");
+    }
+    if (m.getGroup() == null
+        || p.getTrip() == null
+        || p.getTrip().getGroup() == null
+        || !m.getGroup().getId().equals(p.getTrip().getGroup().getId())) {
+      throw new BusinessException("该成员不属于此方案所在行程");
+    }
+    PlanVote v = votes.findByPlanIdAndMemberId(pid, claimedMemberId).orElseGet(PlanVote::new);
     v.setPlan(p);
     v.setMember(m);
     v.setChoice(choice);
@@ -93,7 +120,14 @@ public class VotingService {
 
   @Transactional
   public Trip tally(Long id) {
-    AlternativePlan p = get(id);
+    guard.assertHeld();
+    AlternativePlan p = lock(id);
+    if (p.getStatus() == Enums.PlanStatus.ACCEPTED) {
+      return p.getTrip();
+    }
+    if (p.getStatus() != Enums.PlanStatus.VOTING) {
+      throw new BusinessException("只有投票中的方案可以计票");
+    }
     List<PlanVote> all = votes.findByPlanId(id);
     long approves = all.stream().filter(v -> v.getChoice() == Enums.VoteChoice.APPROVE).count();
     long rejects = all.stream().filter(v -> v.getChoice() == Enums.VoteChoice.REJECT).count();
@@ -168,7 +202,8 @@ public class VotingService {
 
   @Transactional
   public Trip revert(Long id) {
-    AlternativePlan p = get(id);
+    guard.assertHeld();
+    AlternativePlan p = lock(id);
     if (p.getStatus() != Enums.PlanStatus.ACCEPTED) {
       throw new BusinessException("只有已应用的方案才能回退");
     }
@@ -215,6 +250,10 @@ public class VotingService {
 
   private AlternativePlan get(Long id) {
     return plans.findById(id).orElseThrow(() -> new ResourceNotFoundException("方案不存在"));
+  }
+
+  private AlternativePlan lock(Long id) {
+    return plans.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("方案不存在"));
   }
 
   /** 把方案的节点变更写成逐行明细，供变更记录直接展示“哪个节点、怎么变”。 */
