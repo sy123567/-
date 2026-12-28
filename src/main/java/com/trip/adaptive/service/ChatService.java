@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +33,7 @@ public class ChatService {
   private final GroupMemberRepository groupMembers;
   private final TravelGroupRepository groups;
   private final TravelGuideRepository guides;
-  private final SimpMessagingTemplate messaging;
+  private final WebSocketEventBus eventBus;
 
   public ChatService(
       ConversationRepository conversations,
@@ -43,14 +42,14 @@ public class ChatService {
       GroupMemberRepository groupMembers,
       TravelGroupRepository groups,
       TravelGuideRepository guides,
-      SimpMessagingTemplate messaging) {
+      WebSocketEventBus eventBus) {
     this.conversations = conversations;
     this.messages = messages;
     this.users = users;
     this.groupMembers = groupMembers;
     this.groups = groups;
     this.guides = guides;
-    this.messaging = messaging;
+    this.eventBus = eventBus;
   }
 
   /** 获取或创建两名用户之间的私聊会话。 */
@@ -185,7 +184,7 @@ public class ChatService {
     c.setLastMessageAt(saved.getCreatedAt());
     conversations.save(c);
     MessageView view = toView(saved);
-    messaging.convertAndSend("/topic/conversations/" + c.getId(), view);
+    eventBus.publishAfterCommit("/topic/conversations/" + c.getId(), view);
     return view;
   }
 

@@ -25,6 +25,7 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
       timeout: 2000ms
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
@@ -84,6 +85,9 @@ app:
     lease-ms: ${TRIP_LOCK_LEASE_MS:120000}
   idempotency:
     lease-ms: ${IDEMPOTENCY_LEASE_MS:30000}
+  websocket:
+    redis-enabled: ${APP_WEBSOCKET_REDIS_ENABLED:true}
+    redis-channel: ${APP_WEBSOCKET_REDIS_CHANNEL:trip:ws:events}
 
 weather:
   cache-ttl-minutes: ${WEATHER_CACHE_TTL:60}

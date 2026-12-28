@@ -62,6 +62,9 @@ app:
     lease-ms: 15000
   idempotency:
     lease-ms: 2000
+  websocket:
+    redis-enabled: false
+    redis-channel: trip:ws:test-events
   qweather:
     key:
     host: https://openapi.weathercn.com

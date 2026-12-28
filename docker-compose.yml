@@ -4,25 +4,30 @@ services:
     environment:
       MYSQL_DATABASE: trip_adaptive
       MYSQL_USER: trip
-      MYSQL_PASSWORD: trip
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      - "${MYSQL_BIND:-127.0.0.1:3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\""]
       interval: 5s
       timeout: 5s
       retries: 30
 
   redis:
     image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${REDIS_BIND:-127.0.0.1:6379}:6379"
+    volumes:
+      - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -31,10 +36,10 @@ services:
     image: rabbitmq:3.13-management
     environment:
       RABBITMQ_DEFAULT_USER: trip
-      RABBITMQ_DEFAULT_PASS: trip
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_BIND:-127.0.0.1:5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_BIND:-127.0.0.1:15672}:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -53,14 +58,16 @@ services:
     environment:
       DB_HOST: mysql
       DB_USER: trip
-      DB_PASSWORD: trip
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: trip
       RABBITMQ_PASSWORD: trip
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      APP_WEBSOCKET_REDIS_ENABLED: ${APP_WEBSOCKET_REDIS_ENABLED:-true}
     ports:
       - "8080:8080"
     healthcheck:
@@ -72,3 +79,4 @@ services:
 
 volumes:
   mysql-data:
+  redis-data:

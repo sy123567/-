@@ -2,27 +2,27 @@ package com.trip.adaptive.monitor.service;
 
 import java.util.Map;
 
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
 import com.trip.adaptive.repository.TripRepository;
 import com.trip.adaptive.service.UserNotificationService;
+import com.trip.adaptive.service.WebSocketEventBus;
 
 @Service
 public class NotificationService {
-  private final SimpMessagingTemplate messaging;
+  private final WebSocketEventBus eventBus;
   private final UserNotificationService notifications;
   private final TripRepository trips;
 
-  public NotificationService(SimpMessagingTemplate m, UserNotificationService n, TripRepository t) {
-    messaging = m;
+  public NotificationService(WebSocketEventBus eventBus, UserNotificationService n, TripRepository t) {
+    this.eventBus = eventBus;
     notifications = n;
     trips = t;
   }
 
   public void trip(Long id, String type, Object data) {
-    messaging.convertAndSend("/topic/trips/" + id, Map.of("type", type, "data", data));
     persist(id, type);
+    eventBus.publishAfterCommit("/topic/trips/" + id, Map.of("type", type, "data", data));
   }
 
   private void persist(Long tripId, String type) {
