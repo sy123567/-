@@ -68,6 +68,12 @@ class FlywayLegacyUpgradeTest {
                   + " AND table_name = 'external_event' AND index_name = 'uk_external_event_idempotency'");
       assertThat(index.next()).isTrue();
       assertThat(index.getInt(1)).isGreaterThan(0);
+      ResultSet membershipIndex =
+          statement.executeQuery(
+              "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE()"
+                  + " AND table_name = 'group_member' AND index_name = 'uk_group_member_group_user'");
+      assertThat(membershipIndex.next()).isTrue();
+      assertThat(membershipIndex.getInt(1)).isGreaterThan(0);
     }
   }
 

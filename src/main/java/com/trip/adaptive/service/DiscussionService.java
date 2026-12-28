@@ -24,11 +24,6 @@ public class DiscussionService {
     this.access = access;
   }
 
-  /** 保留纯领域单测使用的构造方式，生产 Bean 使用带访问校验的构造器。 */
-  public DiscussionService(DiscussionPostRepository r, TripRepository t) {
-    this(r, t, null);
-  }
-
   public List<DiscussionPost> list(Long tripId, User viewer) {
     access.requireMember(tripId, viewer);
     return repo.findByTripIdOrderByCreatedAtDesc(tripId);
@@ -45,9 +40,7 @@ public class DiscussionService {
   public DiscussionPost toggleLike(Long postId, User user) {
     DiscussionPost post =
         repo.findById(postId).orElseThrow(() -> new ResourceNotFoundException("讨论不存在"));
-    if (access != null) {
-      access.requireMember(post.getTrip().getId(), user);
-    }
+    access.requireMember(post.getTrip().getId(), user);
     if (!post.getLikedBy().add(user.getId())) {
       post.getLikedBy().remove(user.getId());
     }

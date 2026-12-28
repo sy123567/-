@@ -15,9 +15,9 @@ class FlywayMigrationTest {
   void baselineAppliedAndHardeningObjectsExist() {
     Integer versions =
         jdbc.queryForObject(
-            "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version IN ('1','2')",
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND version IN ('1','2','3')",
             Integer.class);
-    assertThat(versions).isEqualTo(2);
+    assertThat(versions).isEqualTo(3);
     assertThat(tableExists("outbox_message")).isTrue();
     assertThat(tableExists("idempotency_record")).isTrue();
     assertThat(tableExists("trip_monitor_lock")).isTrue();
@@ -35,6 +35,13 @@ class FlywayMigrationTest {
                 + " AND column_name = 'version'",
             Integer.class);
     assertThat(versionColumn).isEqualTo(1);
+    Integer membershipIndex =
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.statistics"
+                + " WHERE table_schema = DATABASE() AND table_name = 'group_member'"
+                + " AND index_name = 'uk_group_member_group_user'",
+            Integer.class);
+    assertThat(membershipIndex).isGreaterThan(0);
   }
 
   private boolean tableExists(String table) {

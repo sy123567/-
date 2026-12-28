@@ -25,6 +25,7 @@ import com.trip.adaptive.exception.ResourceNotFoundException;
 import com.trip.adaptive.repository.DiscussionPostRepository;
 import com.trip.adaptive.repository.UserNotificationRepository;
 import com.trip.adaptive.service.DiscussionService;
+import com.trip.adaptive.service.TripService;
 import com.trip.adaptive.service.UserNotificationService;
 
 class CommunityServiceTest {
@@ -38,15 +39,21 @@ class CommunityServiceTest {
   @Test
   void toggleLikeAddsThenRemovesSameUser() {
     DiscussionPostRepository repo = mock(DiscussionPostRepository.class);
+    TripService access = mock(TripService.class);
     DiscussionService service =
-        new DiscussionService(repo, mock(com.trip.adaptive.repository.TripRepository.class));
-    DiscussionPost post = new DiscussionPost(new Trip(), user(1), "hi");
+        new DiscussionService(
+            repo, mock(com.trip.adaptive.repository.TripRepository.class), access);
+    Trip trip = new Trip();
+    org.springframework.test.util.ReflectionTestUtils.setField(trip, "id", 3L);
+    User liker = user(2);
+    DiscussionPost post = new DiscussionPost(trip, user(1), "hi");
     when(repo.findById(7L)).thenReturn(Optional.of(post));
     when(repo.save(any(DiscussionPost.class))).thenAnswer(i -> i.getArgument(0));
+    when(access.requireMember(3L, liker)).thenReturn(trip);
 
-    service.toggleLike(7L, user(2));
+    service.toggleLike(7L, liker);
     assertTrue(post.getLikedBy().contains(2L));
-    service.toggleLike(7L, user(2));
+    service.toggleLike(7L, liker);
     assertFalse(post.getLikedBy().contains(2L));
   }
 
